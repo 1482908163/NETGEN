@@ -8,7 +8,7 @@ TARGET_LINK_LIBRARIES(mesh_occ_mpi TKernel)
 
 TARGET_LINK_LIBRARIES(mesh_occ_mpi metis)
 
-TARGET_LINK_LIBRARIES(mesh_occ_mpi  /vol8/home/hnu_lhz/cjz/NETGEN/install/lib/libGKlib.a)
+TARGET_LINK_LIBRARIES(mesh_occ_mpi  "${NETGEN_INSTALL_DIR}/lib/libGKlib.a")
 
 # GCC 8 and older expose C++17 std::filesystem through a separate library.
 IF(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 9.0)

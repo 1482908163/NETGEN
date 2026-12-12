@@ -11,8 +11,8 @@ REPOSITORY_ROOT="$(cd "${SCALING_SCRIPT_DIR}/.." && pwd)"
 
 export PROJECT_ROOT="${PROJECT_ROOT:-${REPOSITORY_ROOT}}"
 export PROJ_DIR="${PROJ_DIR:-${PROJECT_ROOT}}"
-export GCCHOME="${GCCHOME:-/vol8/home/hnu_lhz/cjz/gcc-12}"
-export LOCAL_LIB="${LOCAL_LIB:-/vol8/home/hnu_lhz/cjz/lib/usr/lib/aarch64-linux-gnu}"
+export GCCHOME="${GCCHOME:-/vol8/home/hnu_tzn/cjz/gcc-12}"
+export LOCAL_LIB="${LOCAL_LIB:-/vol8/home/hnu_tzn/cjz/lib/usr/lib/aarch64-linux-gnu}"
 export SYSTEM_AARCH64_LIB="${SYSTEM_AARCH64_LIB:-/usr/lib/aarch64-linux-gnu}"
 export NETGEN_INSTALL_LIB="${NETGEN_INSTALL_LIB:-${REPOSITORY_ROOT}/../install/lib}"
 export MPI_X_LIB="${MPI_X_LIB:-/vol8/appsoftware/mpi-x/lib}"
@@ -92,7 +92,7 @@ scaling_prepend_path PATH "${GCCHOME}/bin"
 
 # Match the proven test_code_part03/cjz_nodsp_copy.sh runtime exactly.  Assign
 # these paths instead of extending an inherited login-node environment: the
-# latter previously selected /vol8/home/hnu_lhz/cjz/aarch64-linux-gnu/
+# latter previously selected /vol8/home/hnu_tzn/cjz/aarch64-linux-gnu/
 # libpmix.so.2 together with MPI-X libmpi.so.12 and broke PMIx BFROPS loading.
 export LIBRARY_PATH="${LOCAL_LIB}:${SYSTEM_AARCH64_LIB}:${MPI_X_LIB}"
 export LD_LIBRARY_PATH="${GCCHOME}/lib64:${NETGEN_INSTALL_LIB}:${LOCAL_LIB}:${SYSTEM_AARCH64_LIB}:${MPI_X_LIB}"

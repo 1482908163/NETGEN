@@ -6,8 +6,8 @@ BUILD_DIR=$PROJ_DIR/build
 NETGEN_ROOT="$(cd "${PROJ_DIR}/.." && pwd)"
 NETGEN_INSTALL_DIR="${NETGEN_INSTALL_DIR:-${NETGEN_ROOT}/install}"
 BUILD_JOBS="${BUILD_JOBS:-8}"
-GCCHOME=/vol8/home/hnu_lhz/cjz/gcc-12
-LOCAL_LIB=/vol8/home/hnu_lhz/cjz/lib/usr/lib/aarch64-linux-gnu
+GCCHOME=/vol8/home/hnu_tzn/cjz/gcc-12
+LOCAL_LIB=/vol8/home/hnu_tzn/cjz/lib/usr/lib/aarch64-linux-gnu
 
 echo ">>> 加载必要的模块..."
 module purge
@@ -23,7 +23,7 @@ export MPICH_CXX=$GCCHOME/bin/g++
 
 # 补充编译和运行需要的动态库路径
 export LIBRARY_PATH=$LOCAL_LIB:/usr/lib/aarch64-linux-gnu:$LIBRARY_PATH
-export LD_LIBRARY_PATH=$LOCAL_LIB:/usr/lib/aarch64-linux-gnu:${NETGEN_INSTALL_DIR}/lib:/vol8/home/hnu_lhz/cjz/install_libs/lib:$LD_LIBRARY_PATH
+export LD_LIBRARY_PATH=$LOCAL_LIB:/usr/lib/aarch64-linux-gnu:${NETGEN_INSTALL_DIR}/lib:/vol8/home/hnu_tzn/cjz/install_libs/lib:$LD_LIBRARY_PATH
 
 # 本轮仍使用原编译入口；实验构建留在独立目录，不改生产安装。
 if [[ "${EXPERIMENT_PRESET:-engineering_baseline}" == rotation_chain_dynamic ]]; then

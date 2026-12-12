@@ -397,7 +397,7 @@ default_launcher=yhrun
 MPI_LAUNCHER="${MPI_LAUNCHER:-${default_launcher}}"
 MPI_EXTRA_ARGS="${MPI_EXTRA_ARGS:---mpi=pmix}"
 DRY_RUN="${DRY_RUN:-0}"
-INPUT_PATH="${INPUT_PATH:-/vol8/home/hnu_lhz/cjz/NETGEN/test_code_expansion/inputData/wholewall3solid.STEP}"
+INPUT_PATH="${INPUT_PATH:-/vol8/home/hnu_tzn/cjz/NETGEN/test_code_expansion/inputData/wholewall3solid.STEP}"
 
 export EXPERIMENT_PRESET PROCESS_COUNTS ALGORITHMS TIMING_MODES RANKS_PER_NODE
 export REPEATS WARMUPS LEVELS REFINES MAXH MINH VERIFY_FACES CLEANUP_RESULTS RESUME

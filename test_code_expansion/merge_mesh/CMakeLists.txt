@@ -7,7 +7,7 @@ TARGET_LINK_LIBRARIES(merge_elmer TKernel)
 
 TARGET_LINK_LIBRARIES(merge_elmer metis)
 
-TARGET_LINK_LIBRARIES(merge_elmer /vol8/home/hnu_lhz/cjz/NETGEN/install/lib/libGKlib.a)
+TARGET_LINK_LIBRARIES(merge_elmer "${NETGEN_INSTALL_DIR}/lib/libGKlib.a")
 
 
 

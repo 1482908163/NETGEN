@@ -1,0 +1,18 @@
+{
+  "schema": "execution_context_v1",
+  "launcher_exit_code": 0,
+  "launcher": "/vol8/home/hnu_tzn/cjz/NETGEN/test_code_expansion/strong_scaling/node_affinity_yhrun.sh",
+  "started_epoch": 1797065475,
+  "elapsed_seconds": 72,
+  "timeout_seconds": 7200,
+  "environment": {
+    "SLURM_JOB_ID": "7396605",
+    "SLURM_JOB_NODELIST": "cn[5459-5522]",
+    "SLURM_NTASKS": "256",
+    "PROCESS_COUNT": "256",
+    "KERNEL_SCHEDULER": "node_mapping_tasks",
+    "MESH_BINARY_SHA256": "c1c82a903f325e018ce5e4aa4462ca1e0e34077f215a1013a9cb305a7df23632",
+    "MESH_KERNEL_SHA256": "17ee190a3fe99b7a34a1c7d73840a146fe7d49e01c08d5932858fbd0d19aa8c6",
+    "MESH_INPUT_SHA256": "8193db1235a9d0dc24d19dd3b9a4dafccfe62d6667ab5a395f72b30a02339547"
+  }
+}
