@@ -1,0 +1,29 @@
+p256/node_engineered/t4: Missing measured repeats: p256 seed=-1 baseline/natural: [2]
+Failed run (exit 86): /vol8/home/hnu_tzn/cjz/NETGEN/test_code_expansion/strong_scaling_results/ordered_mapping_20261212-200741/levels4/kernel_node_engineered_t4/p256/baseline_natural/repeat_2
+p256/node_mapping_capacity/t4: Missing measured repeats: p256 seed=-1 sparse/natural: [1, 2]
+Failed run (exit 86): /vol8/home/hnu_tzn/cjz/NETGEN/test_code_expansion/strong_scaling_results/ordered_mapping_20261212-200741/levels4/kernel_node_mapping_capacity_t4/p256/sparse_natural/repeat_1
+Failed run (exit 86): /vol8/home/hnu_tzn/cjz/NETGEN/test_code_expansion/strong_scaling_results/ordered_mapping_20261212-200741/levels4/kernel_node_mapping_capacity_t4/p256/sparse_natural/repeat_2
+/vol8/home/hnu_tzn/cjz/NETGEN/test_code_expansion/strong_scaling_results/ordered_mapping_20261212-200741/levels4/kernel_node_mapping_tasks_t4/p256: [Errno 2] No such file or directory: '/vol8/home/hnu_tzn/cjz/NETGEN/test_code_expansion/strong_scaling_results/ordered_mapping_20261212-200741/levels4/kernel_node_mapping_tasks_t4/p256/analysis/issues.txt'
+/vol8/home/hnu_tzn/cjz/NETGEN/test_code_expansion/strong_scaling_results/ordered_mapping_20261212-200741/levels4/kernel_node_rules_recovery_refine_hash_t4/p256: [Errno 2] No such file or directory: '/vol8/home/hnu_tzn/cjz/NETGEN/test_code_expansion/strong_scaling_results/ordered_mapping_20261212-200741/levels4/kernel_node_rules_recovery_refine_hash_t4/p256/analysis/issues.txt'
+缺少 node_rules_recovery_refine_hash 资源对照
+缺少 node_rules_recovery_refine_hash 资源对照
+sparse_natural: missing/invalid quality warmup: missing rank_profiles.jsonl(.gz); the executable may be stale or profiling was not enabled
+sparse_natural: missing/invalid quality warmup: missing rank_profiles.jsonl(.gz); the executable may be stale or profiling was not enabled
+node_engineered/t4: 关键进程明细 2/3 次
+node_engineered/t4: Missing measured repeats: p256 seed=-1 baseline/natural: [2]
+Failed run (exit 86): /vol8/home/hnu_tzn/cjz/NETGEN/test_code_expansion/strong_scaling_results/ordered_mapping_20261212-200741/levels4/kernel_node_engineered_t4/p256/baseline_natural/repeat_2
+node_rules_recovery_refine_hash/t4: 缺少关键进程明细，请执行 --refresh-kernel-reports
+node_mapping_capacity/t4: 关键进程明细 1/3 次
+node_mapping_capacity/t4: Missing measured repeats: p256 seed=-1 sparse/natural: [1, 2]
+Failed run (exit 86): /vol8/home/hnu_tzn/cjz/NETGEN/test_code_expansion/strong_scaling_results/ordered_mapping_20261212-200741/levels4/kernel_node_mapping_capacity_t4/p256/sparse_natural/repeat_1
+Failed run (exit 86): /vol8/home/hnu_tzn/cjz/NETGEN/test_code_expansion/strong_scaling_results/ordered_mapping_20261212-200741/levels4/kernel_node_mapping_capacity_t4/p256/sparse_natural/repeat_2
+node_mapping_tasks/t4: 缺少关键进程明细，请执行 --refresh-kernel-reports
+相对工程基准/node_mapping_capacity+sparse/t4/seed-1: 第2轮未成功完成; 第1轮未成功完成
+相对工程基准/node_mapping_joint+sparse/t4/seed-1: 第2轮未成功完成
+相对工程基准/node_mapping_tasks+sparse/t4/seed-1: 第2轮未成功完成; 第0轮未成功完成
+相对工程基准/node_rules_recovery_refine_hash+sparse/t4/seed-1: 第2轮未成功完成; 第0轮未成功完成
+映射验证任务增量/node_mapping_tasks+sparse/t4/seed-1: 第0轮未成功完成; 第0轮未成功完成
+仅解除规则核数上限/node_mapping_capacity+sparse/t4/seed-1: 第0轮未成功完成; 第1轮未成功完成
+窗口借核增量/node_mapping_joint+sparse/t4/seed-1: 第0轮未成功完成
+映射研究整体增量/node_mapping_joint+sparse/t4/seed-1: 第0轮未成功完成
+相对仅扩容的差异/node_mapping_joint+sparse/t4/seed-1: 第1轮未成功完成

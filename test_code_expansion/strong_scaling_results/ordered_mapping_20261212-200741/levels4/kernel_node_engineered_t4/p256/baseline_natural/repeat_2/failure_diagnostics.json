@@ -1,0 +1,74 @@
+{
+  "schema": "failure_diagnostics_v1",
+  "exit_code": 86,
+  "scheduler_accounting": {
+    "status": "observed",
+    "command": [
+      "/usr/bin/sacct",
+      "-j",
+      "7399601",
+      "--noheader",
+      "--parsable2",
+      "--format=JobID,State,ExitCode,Elapsed,MaxRSS,MaxRSSNode,MaxRSSTask,NodeList"
+    ],
+    "exit_code": 0,
+    "stdout": "7399601|RUNNING|0:0|00:36:48||||cn[3781-3844]\n7399601.batch|RUNNING|0:0|00:36:48||||cn3781\n7399601.0|COMPLETED|0:0|00:08:32|3009232K|cn3782|7|cn[3781-3844]\n7399601.1|CANCELLED by 1913|0:9|00:01:10|3407744K|cn3822|165|cn[3781-3844]\n7399601.2|COMPLETED|0:0|00:08:27|3335288K|cn3782|7|cn[3781-3844]\n7399601.3|CANCELLED by 1913|0:9|00:01:09|3170056K|cn3822|165|cn[3781-3844]\n7399601.4|COMPLETED|0:0|00:08:21|3331816K|cn3782|7|cn[3781-3844]\n7399601.5|CANCELLED by 1913|0:9|00:00:59|564012K|cn3795|59|cn[3781-3844]\n7399601.6|COMPLETED|0:0|00:01:08|2563284K|cn3782|7|cn[3781-3844]\n7399601.7|COMPLETED|0:0|00:01:26|2402464K|cn3819|155|cn[3781-3844]\n7399601.8|CANCELLED by 1913|0:9|00:00:58|564260K|cn3795|59|cn[3781-3844]\n7399601.9|COMPLETED|0:0|00:01:08|2563348K|cn3782|7|cn[3781-3844]\n7399601.10|CANCELLED by 1913|0:9|00:01:12|2293724K|cn3809|112|cn[3781-3844]\n",
+    "stderr": "",
+    "truncated": false,
+    "note": "账单可能延迟；父作业尚未结束。空记录/无内存统计不能排除内存不足。"
+  },
+  "execution_context": {
+    "schema": "execution_context_v1",
+    "launcher_exit_code": 86,
+    "launcher": "/vol8/home/hnu_tzn/cjz/NETGEN/test_code_expansion/strong_scaling/node_affinity_yhrun.sh",
+    "started_epoch": 1797079398,
+    "elapsed_seconds": 72,
+    "timeout_seconds": 7200,
+    "environment": {
+      "SLURM_JOB_ID": "7399601",
+      "SLURM_JOB_NODELIST": "cn[3781-3844]",
+      "SLURM_NTASKS": "256",
+      "PROCESS_COUNT": "256",
+      "KERNEL_SCHEDULER": "node_engineered",
+      "MESH_BINARY_SHA256": "7e5b068c6482097039948e500f677cda159f398cc54c392ba16d4576e64ff815",
+      "MESH_KERNEL_SHA256": "1f16e4421ee0813cdd46e9f32d40f6f82d00860950f195283071d1a89a14f97c",
+      "MESH_INPUT_SHA256": "8193db1235a9d0dc24d19dd3b9a4dafccfe62d6667ab5a395f72b30a02339547"
+    }
+  },
+  "quality_read_error": "quality_summary.json unavailable; no per-rank error category can be inferred",
+  "log_source": "run.log",
+  "exit_checkpoints": {},
+  "messages": [],
+  "termination_messages": [
+    "slurmstepd: error: *** STEP 7399601.10 ON cn3781 CANCELLED AT 2026-12-12T20:44:29 ***",
+    "yhrun: Job step aborted: Waiting up to 302 seconds for job step to finish.",
+    "yhrun: error: cn3818: tasks 149-151: Killed",
+    "yhrun: error: cn3800: task 79: Aborted",
+    "yhrun: error: cn3835: tasks 216-219: Killed"
+  ],
+  "termination_messages_dropped": 0,
+  "killed_processes": [],
+  "pmix_sources": [],
+  "termination_cause": "unresolved; exit code 137 alone does not establish out-of-memory",
+  "mesh_evidence": [
+    {
+      "rank": 79,
+      "host": "cn3800",
+      "stage": "volume_exchange_pack",
+      "kind": "invalid_connectivity",
+      "entity": 7467405,
+      "points": 1680918,
+      "ids": [
+        1578738,
+        1578732,
+        3756759,
+        1578711
+      ]
+    }
+  ],
+  "mesh_evidence_dropped": 0,
+  "mesh_evidence_malformed": 0,
+  "mesh_checkpoint_counts": {},
+  "mesh_checkpoints": [],
+  "frames": []
+}

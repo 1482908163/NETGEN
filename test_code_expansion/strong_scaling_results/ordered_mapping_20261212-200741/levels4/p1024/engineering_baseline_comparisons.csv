@@ -1,0 +1,10 @@
+kind,comparison,ranks,threads,seed,control,candidate,status,reason,control_median_seconds,candidate_median_seconds,paired_saved_seconds,paired_reduction_pct,paired_speedup,paired_wins,paired_count
+total,相对工程基准,1024,4,-1,node_engineered+baseline,node_mapping_capacity+sparse,valid,,25.111359881,18.382088278000083,6.729271602999916,26.79771878101863,1.3660776458708228,3,3
+total,相对工程基准,1024,4,-1,node_engineered+baseline,node_mapping_joint+sparse,valid,,25.111359881,17.995350149999922,6.980757566000193,27.78025680112066,1.3846629130848493,3,3
+total,相对工程基准,1024,4,-1,node_engineered+baseline,node_mapping_tasks+sparse,valid,,25.111359881,17.937522726999987,7.011682154000027,28.126469026382782,1.3913327847592076,3,3
+total,相对工程基准,1024,4,-1,node_engineered+baseline,node_rules_recovery_refine_hash+sparse,valid,,25.111359881,17.74920085299982,7.379283797000198,29.366210894854706,1.415753016607112,3,3
+increment,重规则优先与选择性拆分增量,1024,4,-1,node_rules_recovery_refine_hash+sparse,node_mapping_tasks+sparse,valid,,17.74920085299982,17.937522726999987,-0.18832187400016664,-1.0610160736805208,0.9895012328699826,1,3
+increment,仅解除规则核数上限,1024,4,-1,node_rules_recovery_refine_hash+sparse,node_mapping_capacity+sparse,valid,,17.74920085299982,18.382088278000083,-0.7418037830002504,-4.165465229525167,0.9600110725724049,0,3
+increment,窗口借核增量,1024,4,-1,node_mapping_tasks+sparse,node_mapping_joint+sparse,valid,,17.937522726999987,17.995350149999922,-0.21020435699983864,-1.171869495019151,0.9884170421989006,1,3
+increment,映射研究整体增量,1024,4,-1,node_rules_recovery_refine_hash+sparse,node_mapping_joint+sparse,valid,,17.74920085299982,17.995350149999922,-0.1869243890000689,-1.049640161958787,0.989612628404451,0,3
+increment,相对仅扩容的差异,1024,4,-1,node_mapping_capacity+sparse,node_mapping_joint+sparse,valid,,18.382088278000083,17.995350149999922,0.5548793940001815,2.991226565062377,1.0308345983476284,3,3

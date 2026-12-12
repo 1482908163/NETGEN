@@ -1,0 +1,9 @@
+scheduler,threads,algorithm,timing,seed,repeats,phase,phase_name,epochs_median,seconds_median,core_seconds_median,borrowed_core_seconds_median,below_base_epochs_median,min_threads_median,max_threads_median,early_epochs_median,reclaims_median
+node_mapping_capacity,4,sparse,natural,-1,1,0,rule_search,302.0,221.89444250199998,899.0427769299998,11.465006921999999,0.0,4.0,13.0,,
+node_mapping_capacity,4,sparse,natural,-1,1,1,delaunay_opt,256.0,325.31520632299987,1301.2608252919995,0.0,0.0,4.0,4.0,,
+node_mapping_capacity,4,sparse,natural,-1,1,6,final_opt,418.0,1529.0006055889994,8100.745134820999,1984.7427124649994,0.0,4.0,13.0,,
+node_mapping_capacity,4,sparse,natural,-1,1,7,repair_group,575.0,2046.6905945889994,8375.599050861996,188.83667250599996,0.0,4.0,13.0,,
+node_mapping_joint,4,sparse,natural,-1,3,0,rule_search,297.0,224.6774541500001,898.7098166000004,0.0,0.0,4.0,4.0,,
+node_mapping_joint,4,sparse,natural,-1,3,1,delaunay_opt,256.0,325.0634980749999,1300.2539922999997,0.0,0.0,4.0,4.0,,
+node_mapping_joint,4,sparse,natural,-1,3,6,final_opt,418.0,1529.2436712479996,8101.252005099997,1966.7971415069994,0.0,4.0,13.0,,
+node_mapping_joint,4,sparse,natural,-1,3,7,repair_group,582.0,2048.8232258619996,8376.358772758,191.30106440699996,0.0,4.0,13.0,,

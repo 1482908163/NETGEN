@@ -1,0 +1,215 @@
+{
+  "schema": "failure_diagnostics_v1",
+  "exit_code": 86,
+  "scheduler_accounting": {
+    "status": "observed",
+    "command": [
+      "/usr/bin/sacct",
+      "-j",
+      "7399601",
+      "--noheader",
+      "--parsable2",
+      "--format=JobID,State,ExitCode,Elapsed,MaxRSS,MaxRSSNode,MaxRSSTask,NodeList"
+    ],
+    "exit_code": 0,
+    "stdout": "7399601|RUNNING|0:0|00:11:44||||cn[3781-3844]\n7399601.batch|RUNNING|0:0|00:11:44||||cn3781\n7399601.0|COMPLETED|0:0|00:08:32|3009232K|cn3782|7|cn[3781-3844]\n7399601.1|CANCELLED by 1913|0:9|00:01:10|3407744K|cn3822|165|cn[3781-3844]\n",
+    "stderr": "",
+    "truncated": false,
+    "note": "账单可能延迟；父作业尚未结束。空记录/无内存统计不能排除内存不足。"
+  },
+  "execution_context": {
+    "schema": "execution_context_v1",
+    "launcher_exit_code": 86,
+    "launcher": "/vol8/home/hnu_tzn/cjz/NETGEN/test_code_expansion/strong_scaling/node_affinity_yhrun.sh",
+    "started_epoch": 1797077896,
+    "elapsed_seconds": 70,
+    "timeout_seconds": 7200,
+    "environment": {
+      "SLURM_JOB_ID": "7399601",
+      "SLURM_JOB_NODELIST": "cn[3781-3844]",
+      "SLURM_NTASKS": "256",
+      "PROCESS_COUNT": "256",
+      "KERNEL_SCHEDULER": "node_rules_recovery_refine_hash",
+      "MESH_BINARY_SHA256": "7e5b068c6482097039948e500f677cda159f398cc54c392ba16d4576e64ff815",
+      "MESH_KERNEL_SHA256": "1f16e4421ee0813cdd46e9f32d40f6f82d00860950f195283071d1a89a14f97c",
+      "MESH_INPUT_SHA256": "8193db1235a9d0dc24d19dd3b9a4dafccfe62d6667ab5a395f72b30a02339547"
+    }
+  },
+  "quality_read_error": "quality_summary.json unavailable; no per-rank error category can be inferred",
+  "log_source": "run.log",
+  "exit_checkpoints": {},
+  "messages": [],
+  "termination_messages": [
+    "yhrun: error: cn3800: task 79: Aborted",
+    "slurmstepd: error:  mpi/pmix_v3: _errhandler: cn3800 [19]: pmixp_client_v2.c:211: Error handler invoked: status = -25, source = [slurm.pmix.7399601.1:79]",
+    "yhrun: Job step aborted: Waiting up to 302 seconds for job step to finish.",
+    "slurmstepd: error: *** STEP 7399601.1 ON cn3781 CANCELLED AT 2026-12-12T20:19:25 ***",
+    "yhrun: error: cn3812: tasks 125-127: Killed"
+  ],
+  "termination_messages_dropped": 0,
+  "killed_processes": [],
+  "pmix_sources": [
+    {
+      "host": "cn3800",
+      "job_id": "7399601",
+      "step_id": "1",
+      "rank": 79
+    }
+  ],
+  "termination_cause": "unresolved; exit code 137 alone does not establish out-of-memory",
+  "mesh_evidence": [
+    {
+      "rank": 79,
+      "host": "cn3800",
+      "stage": "refine_2",
+      "kind": "invalid_tetrahedron",
+      "entity": 6519698,
+      "ids": [
+        9581351,
+        1361960,
+        1010401,
+        1368740
+      ]
+    },
+    {
+      "rank": 79,
+      "host": "cn3800",
+      "stage": "refine_2",
+      "kind": "invalid_tetrahedron",
+      "entity": 6519701,
+      "ids": [
+        1361960,
+        1442320,
+        5883945,
+        1368740
+      ]
+    },
+    {
+      "rank": 79,
+      "host": "cn3800",
+      "stage": "refine_2",
+      "kind": "invalid_tetrahedron",
+      "entity": 6519706,
+      "ids": [
+        13133088,
+        746785,
+        1512232,
+        746786
+      ]
+    },
+    {
+      "rank": 79,
+      "host": "cn3800",
+      "stage": "refine_2",
+      "kind": "unsupported",
+      "entity": 6519712,
+      "ids": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    {
+      "rank": 79,
+      "host": "cn3800",
+      "stage": "refine_2",
+      "kind": "invalid_tetrahedron",
+      "entity": 6519714,
+      "ids": [
+        12640995,
+        392677,
+        921019,
+        1442317
+      ]
+    },
+    {
+      "rank": 79,
+      "host": "cn3800",
+      "stage": "refine_2",
+      "kind": "invalid_tetrahedron",
+      "entity": 6519717,
+      "ids": [
+        1512232,
+        1512231,
+        16519185,
+        1442320
+      ]
+    },
+    {
+      "rank": 79,
+      "host": "cn3800",
+      "stage": "refine_2",
+      "kind": "invalid_tetrahedron",
+      "entity": 6519722,
+      "ids": [
+        13701928,
+        1512231,
+        1442320,
+        1361960
+      ]
+    },
+    {
+      "rank": 79,
+      "host": "cn3800",
+      "stage": "refine_2",
+      "kind": "invalid_tetrahedron",
+      "entity": 6519725,
+      "ids": [
+        1512232,
+        1442317,
+        11993616,
+        200721
+      ]
+    }
+  ],
+  "mesh_evidence_dropped": 0,
+  "mesh_evidence_malformed": 0,
+  "mesh_checkpoint_counts": {
+    "kernel_complete": 256,
+    "refine_1": 256,
+    "refine_2": 254
+  },
+  "mesh_checkpoints": [
+    {
+      "rank": 79,
+      "host": "cn3800",
+      "stage": "kernel_complete",
+      "kind": "checkpoint",
+      "points": 30405,
+      "elements": 147636,
+      "surfaces": 27648,
+      "invalid": 0,
+      "unsupported": 0,
+      "point_hash": "6063615bef9e0d7d",
+      "index_hash": "10c9c5f2f8ca089b"
+    },
+    {
+      "rank": 79,
+      "host": "cn3800",
+      "stage": "refine_1",
+      "kind": "checkpoint",
+      "points": 222268,
+      "elements": 1181088,
+      "surfaces": 110592,
+      "invalid": 0,
+      "unsupported": 0,
+      "point_hash": "1bc51eb77674a9d3",
+      "index_hash": "563535bfd81c1685"
+    },
+    {
+      "rank": 79,
+      "host": "cn3800",
+      "stage": "refine_2",
+      "kind": "checkpoint",
+      "points": 1680918,
+      "elements": 9448704,
+      "surfaces": 442368,
+      "invalid": 8,
+      "unsupported": 1,
+      "point_hash": "ac42d9f119cc98c7",
+      "index_hash": "2343826d3299e4a2"
+    }
+  ],
+  "frames": []
+}
