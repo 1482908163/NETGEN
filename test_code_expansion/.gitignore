@@ -59,3 +59,15 @@ strong_scaling_results/**/.node_scaling.lock
 strong_scaling_results/**/.rule_search_batch.lock
 strong_scaling_results/**/.rule_search_batch.lock.d/
 strong_scaling_results/**/.*.tmp
+
+# 保序映射批次的离线复算需要成功标记，仍忽略运行中标记、锁和原始明细。
+!strong_scaling_results/ordered_mapping_*/levels*/kernel_*/p*/**/repeat_*/SUCCESS
+
+# 保留故障摘要，排除崩溃转储和切换账户时的链接路径备份。
+strong_scaling_results/**/core
+strong_scaling_results/**/core.[0-9]*
+strong_scaling_results/**/*.core
+strong_scaling_results/**/*.dmp
+strong_scaling_results/**/.compress-*
+mesh_occ_mpi/CMakeLists.txt.gklib-path.bak
+merge_mesh/CMakeLists.txt.gklib-path.bak
