@@ -50,6 +50,7 @@ class NodeResources {
         int active=0,done=0,prepared=0,phase=0,threads=1,requesting=0;
         double work=1,start=0;
         int remaining=-1,work_granted=0;
+        int refine_writer=0; // physical CPU + 1, zero if no child writer
         double progress_time=0,last_operation=0,restart_cost=0;
         Model model[phases];
         Model operations[8][work_bins];
@@ -144,7 +145,7 @@ class NodeResources {
             }
             if(owner<0) {
                 if(shared->reserved[c]) ++reserving;else ++idle;
-            } else if(shared->rank[owner].done) ++idle;
+            } else if(shared->rank[owner].done && shared->rank[owner].refine_writer!=shared->cpu[c]+1) ++idle;
         }
         const double dt=stamp-shared->clock;
         shared->idle_core_seconds+=idle*dt;
@@ -850,6 +851,49 @@ public:
         bool last=true;for(int i=0;i<size;++i) if(!shared->rank[i].done) last=false;
         if(last) {node_last=1;node_idle=shared->idle_core_seconds;node_reserved=shared->reserved_core_seconds;node_phase_idle=shared->phase_idle_core_seconds;node_early_loan=shared->early_loan_core_seconds;}
         pthread_cond_broadcast(&shared->changed);unlock();
+    }
+    // After finish() the serial midpoint producer runs on its own anchor.
+    // Claim at most one idle home CPU per refinement pass. Never preempt a
+    // running kernel, steal a reservation, wait for peers or share an anchor.
+    int try_refine_writer(bool overlap,bool &early) {
+        early=false;
+        lock();account_pool();
+        auto &r=shared->rank[me];
+        if(!r.done || r.active || r.refine_writer || (mode!=0 && mode!=8))
+            fail("体细化写线程的阶段或策略不符");
+        bool peers=false;
+        for(int i=0;i<size;++i) peers=peers || !shared->rank[i].done;
+        int cpu=-1;
+        if(mode==0 || !peers || overlap) {
+            for(int c=0;c<shared->cpus;++c) {
+                if(shared->home[c]!=me || shared->cpu[c]==shared->anchor[me] ||
+                   shared->reserved[c] || shared->owner[c]!=(mode==0?me:-1)) continue;
+                shared->owner[c]=me;
+                cpu=shared->cpu[c];r.refine_writer=cpu+1;
+                early=peers;
+                break;
+            }
+        }
+        unlock();
+        if(cpu>=0 && mode==0) {
+            cpu_set_t anchor;CPU_ZERO(&anchor);CPU_SET(shared->anchor[me],&anchor);pin(anchor);
+        }
+        return cpu;
+    }
+    void return_refine_writer(int cpu) {
+        lock();account_pool();
+        auto &r=shared->rank[me];
+        bool found=false;
+        for(int c=0;c<shared->cpus;++c) if(shared->cpu[c]==cpu) {
+            if(!r.done || cpu+1!=r.refine_writer || shared->owner[c]!=me ||
+               shared->home[c]!=me || shared->reserved[c] || shared->anchor[me]==cpu)
+                fail("体细化写线程归还核与租约不符");
+            if(mode!=0) shared->owner[c]=-1;
+            r.refine_writer=0;found=true;break;
+        }
+        if(!found) fail("未找到体细化写线程租约核");
+        pthread_cond_broadcast(&shared->changed);unlock();
+        if(mode==0) pin(home_mask);
     }
     int physical_node_id() const { return node_leader; }
     void pin_service_anchor() {

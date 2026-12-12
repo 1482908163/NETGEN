@@ -20,6 +20,7 @@
 #include <../meshing/soldata.hpp>
 
 #include <filesystem>
+#include <limits>
 #include <chrono>
 
 #include <nginterface.h>
@@ -1334,6 +1335,46 @@ NGLIB_API void My_Ng_GetFaceDescriptor(Ng_Mesh * mesh, int num, int* x) {
 
 NGLIB_API int My_Ng_AddFaceDescriptor(Ng_Mesh * mesh, int surfnr, int domin, int domout, int tlosurf) {
     return ((Mesh*)mesh)->AddFaceDescriptor(FaceDescriptor(surfnr, domin, domout, tlosurf));
+}
+
+// During the fill the producer only reads not-yet-issued parent slots and
+// appends points. No worker observes the point container or modifies sizes.
+NGLIB_API Ng_Result Ng_PrepareRefinedTets(Ng_Mesh *mesh, int parents) {
+    if(!mesh || parents<1 || parents>std::numeric_limits<int>::max()/8) return NG_ERROR;
+    Mesh &m=*reinterpret_cast<Mesh*>(mesh);
+    if(m.GetNE()!=parents) return NG_ERROR;
+    m.VolumeElements().SetSize(8*parents);
+    m.SetNextTimeStamp();
+    return NG_OK;
+}
+
+NGLIB_API Ng_Result Ng_WriteRefinedTets(Ng_Mesh *mesh, int parents, int first,
+                                         int count, const int *records) {
+    if(!mesh || !records || parents<1 || parents>std::numeric_limits<int>::max()/8 ||
+       first<0 || first>=parents || count<=0 || count>parents-first) return NG_ERROR;
+    Mesh &m=*reinterpret_cast<Mesh*>(mesh);
+    if(m.GetNE()!=8*parents) return NG_ERROR;
+    static constexpr int children[8][4]={
+        {0,4,5,6},{4,1,7,8},{5,7,2,9},{6,8,9,3},
+        {4,5,6,8},{4,5,8,7},{5,6,8,9},{5,7,9,8}};
+    for(int p=first;p<first+count;++p,records+=11) {
+        for(int j=0;j<8;++j) {
+            // Match My_Ng_SetVolumeElement for child zero and the append
+            // order and flags of Mesh::AddVolumeElement for the other seven.
+            Element child(TET);
+            child.SetIndex(records[10]);
+            for(int k=0;k<4;++k) child.PNum(k+1)=records[children[j][k]];
+            const int slot=j==0 ? p+1 : parents+7*p+j;
+            Element &dest=m.VolumeElement(slot);
+            dest=child;
+            if(j) {
+                dest.Touch();
+                dest.Flags().fixed=0;
+                dest.Flags().deleted=0;
+            }
+        }
+    }
+    return NG_OK;
 }
 
 // These entry points never copy a corrupt/unsupported point count into the

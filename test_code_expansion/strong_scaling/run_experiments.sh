@@ -17,6 +17,7 @@ export STRONG_SCALING_DIR="${SCRIPT_DIR}"
 
 # ============================================================================
 # 统一实验配置区：通常只需修改 EXPERIMENT_PRESET，然后直接运行本脚本。
+#   refine_pipeline: 生成后批量体细化和节点内写入重叠，64/128/256 节点，七路线、84 次
 #   ordered_mapping: 按规则耗时调度、选择性验证和借核；64/128/256节点、五路线、60次
 #   refine_edge_index_recheck: 仅补64节点完整索引对照，20次；本次默认排除cn8672
 #   refine_edge_index: 完整散列边索引，缓存对照及同等工程基准，64/128/256节点，共60次
@@ -51,6 +52,19 @@ export STRONG_SCALING_DIR="${SCRIPT_DIR}"
 # 借核跨规模验证：只修改这里即可选择规模、种子和重复次数。
 requested_preset="${EXPERIMENT_PRESET:-engineering_baseline}"
 EXPERIMENT_PRESET="${requested_preset}"
+if [[ "${EXPERIMENT_PRESET}" == refine_pipeline ]]; then
+    export ENGINEERING_BASELINE_REQUIRED=1 REFINE_PIPELINE_EXPERIMENT=1
+    export EXPERIMENT_STAGE=kernel ALGORITHMS=sparse
+    export PROCESS_COUNTS="${PROCESS_COUNTS:-256 512 1024}"
+    export RUN_ROOT="${RUN_ROOT:-$(cd "${SCRIPT_DIR}/.." && pwd)/strong_scaling_results/refine_pipeline_$(date +%Y%m%d-%H%M%S)}"
+    # Isolate the repeated rank-79 failures for this experiment only.
+    export EXCLUDE_NODES="${EXCLUDE_NODES-cn3800}"
+    export KERNEL_SCHEDULERS="${KERNEL_SCHEDULERS:-node_engineered node_rules_recovery_refine_hash node_engineered_pipeline node_refine_flat node_refine_serial node_refine_tail node_refine_overlap}"
+    for required in node_engineered node_rules_recovery_refine_hash node_engineered_pipeline node_refine_flat node_refine_serial node_refine_tail node_refine_overlap; do
+        [[ " ${KERNEL_SCHEDULERS} " == *" ${required} "* ]] || { echo "批量体细化缺少路线 ${required}" >&2; exit 2; }
+    done
+    EXPERIMENT_PRESET=recovery_scaling
+fi
 if [[ "${EXPERIMENT_PRESET}" == ordered_mapping ]]; then
     printf '映射研究入口：%s；配置版本 ordered_mapping_v2（重规则优先、选择性拆分和窗口借核）。\n' "${invoked_script_dir}/$(basename "${BASH_SOURCE[0]}")"
     export ENGINEERING_BASELINE_REQUIRED=1 ORDERED_MAPPING_EXPERIMENT=1
@@ -413,7 +427,7 @@ if [[ "${EXPERIMENT_STAGE}" == kernel ]]; then
         [[ "$threads" =~ ^[1-9][0-9]*$ ]] && ((threads<=CPUS_PER_TASK)) || { echo "KERNEL_THREAD_COUNTS 必须为不超过 CPUS_PER_TASK 的正整数。" >&2;exit 2; }
     done
     for scheduler in ${KERNEL_SCHEDULERS}; do
-        [[ "$scheduler" == node_mapping_tasks || "$scheduler" == node_mapping_joint || "$scheduler" == node_mapping_capacity || "$scheduler" == node_engineered_refine_hash || "$scheduler" == node_rules_recovery_refine_hash || "$scheduler" == node_engineered_refine || "$scheduler" == node_rules_recovery_refine || "$scheduler" == node_rules_recovery_band || "$scheduler" == node_rules_recovery_open || "$scheduler" == node_rules_recovery_surface || "$scheduler" == node_rules_recovery_dag_stream || "$scheduler" == node_rules_recovery_dag_compact || "$scheduler" == node_rules_recovery_dag || "$scheduler" == node_engineered || "$scheduler" == node_recovery_fixed || "$scheduler" == node_rules_recovery_fixed || "$scheduler" == node_rules_recovery_quiet || "$scheduler" == node_rules_recovery_shared || "$scheduler" == node_rules_recovery_topology || "$scheduler" == node_rules_recovery_front || "$scheduler" == node_rules_recovery || "$scheduler" == node_rules_recovery_online || "$scheduler" == node_search_elastic || "$scheduler" == node_search_local || "$scheduler" == node_search_idle || "$scheduler" == node_search_remote || "$scheduler" == node_search_online || "$scheduler" == node_search_full || "$scheduler" == static || "$scheduler" == cavity || "$scheduler" == repair || "$scheduler" == frontier || "$scheduler" == node_rules_fixed || "$scheduler" == node_rules_elastic || "$scheduler" == node_original || "$scheduler" == node_native || "$scheduler" == node_scoped || "$scheduler" == node_guarded || "$scheduler" == node_fixed || "$scheduler" == node_lend || "$scheduler" == node_model || "$scheduler" == node_tail || "$scheduler" == node_budget || "$scheduler" == node_priority || "$scheduler" == node_reserved || "$scheduler" == node_elastic || "$scheduler" == node_stage || "$scheduler" == node_reclaim || "$scheduler" == node_selective || "$scheduler" == node_once || "$scheduler" == node_phaseaware ]] || { echo "未知内核策略：${scheduler}" >&2;exit 2; }
+        [[ "$scheduler" == node_refine_flat || "$scheduler" == node_refine_serial || "$scheduler" == node_refine_tail || "$scheduler" == node_refine_overlap || "$scheduler" == node_engineered_pipeline || "$scheduler" == node_mapping_tasks || "$scheduler" == node_mapping_joint || "$scheduler" == node_mapping_capacity || "$scheduler" == node_engineered_refine_hash || "$scheduler" == node_rules_recovery_refine_hash || "$scheduler" == node_engineered_refine || "$scheduler" == node_rules_recovery_refine || "$scheduler" == node_rules_recovery_band || "$scheduler" == node_rules_recovery_open || "$scheduler" == node_rules_recovery_surface || "$scheduler" == node_rules_recovery_dag_stream || "$scheduler" == node_rules_recovery_dag_compact || "$scheduler" == node_rules_recovery_dag || "$scheduler" == node_engineered || "$scheduler" == node_recovery_fixed || "$scheduler" == node_rules_recovery_fixed || "$scheduler" == node_rules_recovery_quiet || "$scheduler" == node_rules_recovery_shared || "$scheduler" == node_rules_recovery_topology || "$scheduler" == node_rules_recovery_front || "$scheduler" == node_rules_recovery || "$scheduler" == node_rules_recovery_online || "$scheduler" == node_search_elastic || "$scheduler" == node_search_local || "$scheduler" == node_search_idle || "$scheduler" == node_search_remote || "$scheduler" == node_search_online || "$scheduler" == node_search_full || "$scheduler" == static || "$scheduler" == cavity || "$scheduler" == repair || "$scheduler" == frontier || "$scheduler" == node_rules_fixed || "$scheduler" == node_rules_elastic || "$scheduler" == node_original || "$scheduler" == node_native || "$scheduler" == node_scoped || "$scheduler" == node_guarded || "$scheduler" == node_fixed || "$scheduler" == node_lend || "$scheduler" == node_model || "$scheduler" == node_tail || "$scheduler" == node_budget || "$scheduler" == node_priority || "$scheduler" == node_reserved || "$scheduler" == node_elastic || "$scheduler" == node_stage || "$scheduler" == node_reclaim || "$scheduler" == node_selective || "$scheduler" == node_once || "$scheduler" == node_phaseaware ]] || { echo "未知内核策略：${scheduler}" >&2;exit 2; }
     done
     if [[ " ${KERNEL_SCHEDULERS} " == *" node_"* ]]; then
         [[ "${KERNEL_THREAD_COUNTS}" == "${CPUS_PER_TASK}" ]] && ((CPUS_PER_TASK>=2 && RANKS_PER_NODE>=2)) || {
@@ -464,6 +478,18 @@ if [[ "${ORDERED_MAPPING_EXPERIMENT:-0}" == 1 && "${EXPERIMENT_STAGE}" == kernel
         exit 2
     fi
     printf '映射预检产物：可执行文件=%s；内核库=%s\n' "${BINARY}" "${mapping_lib}"
+fi
+
+if [[ "${REFINE_PIPELINE_EXPERIMENT:-0}" == 1 && "${EXPERIMENT_STAGE}" == kernel ]]; then
+    experiment_root="$(cd "${SCRIPT_DIR}/.." && pwd)"
+    export BINARY="${BINARY:-${experiment_root}/build/mesh_occ_mpi/mesh_occ_mpi}"
+    export NETGEN_INSTALL_LIB="${NETGEN_INSTALL_LIB:-${experiment_root}/../install/lib}"
+    if [[ ! -x "${BINARY}" ]] || ! LC_ALL=C grep -aFq -- node_refine_flat "${BINARY}" ||
+       ! LC_ALL=C grep -aFq -- ordered_children_v1 "${BINARY}" ||
+       ! LC_ALL=C grep -aFq -- Ng_WriteRefinedTets "${NETGEN_INSTALL_LIB}/libnglib.so"; then
+        echo "体细化程序或内核库未更新，请先用 build_project.sh 重新编译。" >&2
+        exit 2
+    fi
 fi
 
 # 登录节点：转入提交驱动；计算作业：继续执行下方 worker（工作进程）逻辑。
@@ -517,7 +543,7 @@ if [[ "${EXPERIMENT_STAGE}" == kernel ]]; then
           fi
           variant="${kernel_root}/kernel_${scheduler}_t${threads}"
           variant_algorithms="${ALGORITHMS}"
-          if [[ "$scheduler" == node_engineered_refine_hash || "$scheduler" == node_engineered_refine || ( ( "${REFINEMENT_ABLATION:-0}" == 1 || "${ORDERED_MAPPING_EXPERIMENT:-0}" == 1 ) && "$scheduler" == node_engineered ) ]]; then
+          if [[ "$scheduler" == node_engineered_pipeline || "$scheduler" == node_engineered_refine_hash || "$scheduler" == node_engineered_refine || ( ( "${REFINE_PIPELINE_EXPERIMENT:-0}" == 1 || "${REFINEMENT_ABLATION:-0}" == 1 || "${ORDERED_MAPPING_EXPERIMENT:-0}" == 1 ) && "$scheduler" == node_engineered ) ]]; then
               variant_algorithms="baseline"
           elif [[ "$scheduler" == node_engineered ]]; then
               # Same fixed-core kernel in both arms isolates communication cost.

@@ -29,7 +29,7 @@ import json, os, pathlib, sys
 root=pathlib.Path(sys.argv[1]);root.mkdir(parents=True,exist_ok=True)
 schedulers=os.environ['KERNEL_SCHEDULERS'].split()
 arms=[dict(scheduler=s,algorithm=a) for s in schedulers
-      for a in (('baseline',) if s in ('node_engineered_refine','node_engineered_refine_hash') or (s=='node_engineered' and (os.environ.get('REFINEMENT_ABLATION')=='1' or os.environ.get('ORDERED_MAPPING_EXPERIMENT')=='1')) else ('baseline','sparse') if s=='node_engineered' else ('baseline',) if s=='node_original' else os.environ['ALGORITHMS'].replace(',',' ').split())]
+      for a in (('baseline',) if s in ('node_engineered_refine','node_engineered_refine_hash','node_engineered_pipeline') or (s=='node_engineered' and (os.environ.get('REFINE_PIPELINE_EXPERIMENT')=='1' or os.environ.get('REFINEMENT_ABLATION')=='1' or os.environ.get('ORDERED_MAPPING_EXPERIMENT')=='1')) else ('baseline','sparse') if s=='node_engineered' else ('baseline',) if s=='node_original' else os.environ['ALGORITHMS'].replace(',',' ').split())]
 counts=list(map(int,os.environ['PROCESS_COUNTS'].replace(',',' ').split()))
 levels=list(map(int,os.environ.get('RULE_SEARCH_LEVELS',os.environ['LEVELS']).replace(',',' ').split()))
 repeats=int(os.environ['REPEATS']);seeds=os.environ['PARTITION_SEEDS'].split()
@@ -52,6 +52,11 @@ if os.environ.get('ORDERED_MAPPING_EXPERIMENT')=='1':
                 source_revision=os.environ.get('MESH_SOURCE_REVISION','manual'),
                 research_reference='node_rules_recovery_refine_hash/sparse',
                 frozen_source='5e4dd6115f5b825cffc5b52742d1b074e6aa58ad')
+if os.environ.get('REFINE_PIPELINE_EXPERIMENT')=='1':
+    plan.update(refine_pipeline_study='ordered_children_v1',
+                source_revision=os.environ.get('MESH_SOURCE_REVISION','manual'),
+                research_reference='node_rules_recovery_refine_hash/sparse',
+                matched_baseline='node_engineered_pipeline/baseline')
 path=root/'engineering_baseline_plan.json'
 if path.exists():
     old=json.loads(path.read_text())

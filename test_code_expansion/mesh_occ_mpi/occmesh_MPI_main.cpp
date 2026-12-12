@@ -329,8 +329,12 @@ int main(int argc, char **argv) {
     const int smoothing_mode=smoothing_stream?(profile_repeat<=0?6:5):smoothing_compact?(profile_repeat<=0?4:3):smoothing_dag?(profile_repeat<=0?2:1):0;
     const int mapping_mode=requested_scheduler=="node_mapping_tasks"?1:
         requested_scheduler=="node_mapping_joint"?2:requested_scheduler=="node_mapping_capacity"?3:0;
-    const bool hash_engineered=requested_scheduler=="node_engineered_refine_hash";
-    const bool hash_quiet=requested_scheduler=="node_rules_recovery_refine_hash" || mapping_mode;
+    const int refine_pipeline=requested_scheduler=="node_refine_serial"?1:
+        requested_scheduler=="node_refine_tail"?2:requested_scheduler=="node_refine_overlap"?3:
+        requested_scheduler=="node_engineered_pipeline"?4:requested_scheduler=="node_refine_flat"?5:0;
+    const bool hash_engineered=requested_scheduler=="node_engineered_refine_hash" || refine_pipeline==4;
+    const bool hash_quiet=requested_scheduler=="node_rules_recovery_refine_hash" || mapping_mode ||
+        (refine_pipeline>0 && refine_pipeline!=4);
     const bool refine_hash=hash_engineered || hash_quiet;
     const bool refine_engineered=requested_scheduler=="node_engineered_refine" || hash_engineered;
     const bool refine_quiet=requested_scheduler=="node_rules_recovery_refine" || hash_quiet;
@@ -501,7 +505,11 @@ int main(int argc, char **argv) {
     if(research.mesh_tasks==0) {
         profiler.add_metadata("volume_refine_profile","bounded_edge_cache_v1");
         profiler.add_metadata("volume_refine_cache_mode",std::to_string(refine_cache_mode));
-        profiler.add_metadata("volume_refine_index_profile","persistent_hash_v1");
+        profiler.add_metadata("volume_refine_index_profile",refine_pipeline?"flat_index_v1":"persistent_hash_v1");
+        if(refine_pipeline) {
+            profiler.add_metadata("refine_pipeline_profile",refine_pipeline==5?"flat_only_v1":"ordered_children_v1");
+            profiler.add_metadata("refine_pipeline_mode",std::to_string(refine_pipeline));
+        }
         profiler.add_metadata("volume_refine_index_mode",std::to_string(refine_hash?refine_cache_mode:0));
     }
     if(research.kernel_threads>0 && rule_search_mode>=0) {
@@ -1079,6 +1087,9 @@ int main(int argc, char **argv) {
         {
             scaling::StageScope profile_stage("volume_refine", "compute");
             mesh_refine::EdgeIndex edge_index;
+            if(refine_pipeline) for(const char *key : {"pipeline_blocks","pipeline_parents","pipeline_parallel_parents","pipeline_parallel_passes",
+                    "pipeline_overlap_passes","pipeline_verified_children","pipeline_prepare_seconds","pipeline_write_seconds","pipeline_wait_seconds"})
+                profiler.set_metric(key,0);
             for (const char *metric : {"refine_calls", "refine_parent_elements", "refine_surface_edge_queries",
                     "refine_index_migration_seconds",
                     "refine_surface_seconds", "refine_volume_seconds", "refine_cache_queries",
@@ -1088,9 +1099,9 @@ int main(int argc, char **argv) {
             for (i = 0; i < numrefine; i++) {
                 try {
                     Refineforvol(submesh, id, newfaces, baryc2locvrtxmap, edgemap,
-                                 refine_cache_mode, refine_hash?&edge_index:nullptr);
+                                 refine_cache_mode, refine_hash?&edge_index:nullptr,refine_pipeline,node_resources.get());
                 } catch(const std::exception &error) {
-                    std::cerr<<"细化索引失败，进程 "<<id<<"："<<error.what()<<std::endl;
+                    std::cerr<<"体细化失败，进程 "<<id<<"："<<error.what()<<std::endl;
                     MPI_Abort(MPI_COMM_WORLD,6);
                 }
                 if(validate_volume)

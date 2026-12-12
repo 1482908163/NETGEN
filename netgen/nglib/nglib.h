@@ -805,6 +805,12 @@ NGLIB_API void Ng_CSG_Generate_SecondOrder (Ng_CSG_Geometry * geom,
 NGLIB_API Ng_Volume_Element_Type
 Ng_GetVolumeElement (Ng_Mesh * mesh, int num, int * pi, int &domainidx);
 
+// Ordered volume refinement. Reserve once before dispatch, join all writers
+// before any topology query. A record is 10 point IDs followed by the domain.
+NGLIB_API Ng_Result Ng_PrepareRefinedTets(Ng_Mesh *mesh, int parents);
+NGLIB_API Ng_Result Ng_WriteRefinedTets(Ng_Mesh *mesh, int parents, int first,
+                                         int count, const int *records);
+
 // Bounded linear connectivity readers. Reject invalid element numbers/types
 // before copying; callers must validate vertex IDs before reading coordinates.
 NGLIB_API Ng_Result Ng_GetTetrahedronConnectivity(Ng_Mesh *mesh, int num, int *pi, int &domainidx);

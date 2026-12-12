@@ -612,6 +612,52 @@ def inspect_recovery_smoothing(rows, metadata, scheduler, repeat):
     result['smoothing_overlap_covered']=result['kernel_smoothing_early_tasks']>0
     return result
 
+PIPELINE_MODES={'node_refine_serial':1,'node_refine_tail':2,'node_refine_overlap':3,'node_engineered_pipeline':4,'node_refine_flat':5}
+def kernel_route(name):
+    if name=='node_engineered_pipeline': return 'node_engineered_refine_hash'
+    if name in PIPELINE_MODES: return 'node_rules_recovery_refine_hash'
+    return name
+
+PIPELINE_FIELDS=tuple('pipeline_'+k for k in (
+    'blocks','parents','parallel_parents','parallel_passes','overlap_passes',
+    'verified_children','prepare_seconds','write_seconds','wait_seconds'))
+
+def inspect_pipeline(rows,metadata,scheduler,repeat):
+    mode=PIPELINE_MODES.get(scheduler,0)
+    if not mode:
+        if 'refine_pipeline_profile' in metadata:
+            raise ValueError('对照路线意外开启批量细化')
+        return {}
+    profile='flat_only_v1' if mode==5 else 'ordered_children_v1'
+    if (metadata.get('refine_pipeline_profile')!=profile or
+            metadata.get('refine_pipeline_mode')!=str(mode) or
+            metadata.get('volume_refine_index_profile')!='flat_index_v1'):
+        raise ValueError('批量体细化身份或索引不符')
+    result=dict(refine_pipeline_profile=profile,refine_pipeline_mode=str(mode))
+    for k in PIPELINE_FIELDS:
+        values=[r['metrics'].get(k) for r in rows]
+        if any(not isinstance(v,(int,float)) or not math.isfinite(v) or v<0 or
+               (not k.endswith('_seconds') and int(v)!=v) for v in values):
+            raise ValueError('批量体细化计数无效 '+k)
+        result[k]=max(values) if k.endswith('_seconds') else sum(values)
+    if mode==5:
+        if any(result[k] for k in PIPELINE_FIELDS):
+            raise ValueError('仅替换边索引时意外开启批量写入')
+        return result
+    for r in rows:
+        m=r['metrics']
+        parents=m['refine_parent_elements']
+        expected=sum((int(m['volume_kernel_elements'])*8**i+2047)//2048 for i in range(int(m['refine_calls'])))
+        if (m['pipeline_parents']!=parents or m['pipeline_blocks']!=expected or
+            m['pipeline_verified_children']!=(8*parents if repeat<=0 else 0) or
+            m['pipeline_parallel_parents']>parents or
+            bool(m['pipeline_parallel_parents'])!=bool(m['pipeline_parallel_passes']) or
+            not m['pipeline_overlap_passes']<=m['pipeline_parallel_passes']<=m['refine_calls'] or
+            (mode==1 and m['pipeline_parallel_passes']) or
+            (mode==2 and m['pipeline_overlap_passes'])):
+            raise ValueError('细化块、辅助线程覆盖或逐单元核查不符')
+    return result
+
 REFINE_INDEX_METRICS=tuple('refine_index_'+name for name in
     ('migration_seconds','migrations','seed_entries','queries','hits','misses','inserts',
      'verified','mismatches','rehashes','entries','buckets'))+('refine_surface_edge_queries',)
@@ -620,10 +666,11 @@ def inspect_refine_index(rows, metadata, scheduler, repeat):
     candidate=scheduler in ('node_engineered_refine_hash','node_rules_recovery_refine_hash','node_mapping_tasks','node_mapping_joint','node_mapping_capacity')
     if not candidate and 'volume_refine_index_profile' not in metadata:return {}
     mode='2' if candidate and repeat<=0 else '1' if candidate else '0'
-    if (metadata.get('volume_refine_index_profile')!='persistent_hash_v1' or
+    profile='flat_index_v1' if metadata.get('refine_pipeline_profile') in ('ordered_children_v1','flat_only_v1') else 'persistent_hash_v1'
+    if (metadata.get('volume_refine_index_profile')!=profile or
         metadata.get('volume_refine_index_mode')!=mode):
         raise ValueError('完整细化索引身份或模式不符')
-    result=dict(volume_refine_index_profile='persistent_hash_v1',volume_refine_index_mode=mode)
+    result=dict(volume_refine_index_profile=profile,volume_refine_index_mode=mode)
     refines=int(metadata['numrefine'])
     for key in REFINE_INDEX_METRICS:
         values=[row.get('metrics',{}).get(key) for row in rows]
@@ -759,7 +806,7 @@ RANK_PHASE_FIELDS=tuple(dict.fromkeys((
     'kernel_front_iterations','kernel_front_rotations','kernel_rules_calls','kernel_rules_parallel_calls',
     'kernel_rules_face_trials','kernel_rules_point_trials','kernel_rules_mappings',
     'kernel_rules_copy_seconds','kernel_rules_dispatch_seconds','kernel_rules_wall_seconds',
-    'kernel_rules_worker_max_sum_seconds')+MAPPING_SCHEDULE_METRICS+
+    'kernel_rules_worker_max_sum_seconds')+PIPELINE_FIELDS+MAPPING_SCHEDULE_METRICS+
     GENERATION_METRICS+GROUP_METRICS+TOPOLOGY_METRICS+SHARED_RULE_METRICS+QUIET_RULE_METRICS+SMOOTHING_METRICS+REFINE_METRICS+REFINE_INDEX_METRICS+ORDERED_MAPPING_METRICS))
 
 def compact_rank_phases(rows, result):
@@ -825,8 +872,8 @@ CRITICAL_SUMMARY_METRICS = ('compute_seconds','kernel_generation_seconds','kerne
     'front_candidate_rate','front_retry_rate','front_instrumented_seconds',
     'front_unattributed_seconds','front_profile_coverage',
     'coop_borrowed_core_seconds','first_loan_fraction') + GENERATION_METRICS + OPERATION_V5_METRICS
-CRITICAL_METRICS += MAPPING_SCHEDULE_METRICS + ORDERED_MAPPING_METRICS + GENERATION_METRICS + OPERATION_V5_METRICS + GROUP_METRICS + TOPOLOGY_METRICS + SHARED_RULE_METRICS + QUIET_RULE_METRICS + SMOOTHING_METRICS + REFINE_METRICS + REFINE_INDEX_METRICS
-CRITICAL_SUMMARY_METRICS += MAPPING_SCHEDULE_METRICS + ORDERED_MAPPING_METRICS + GROUP_METRICS + TOPOLOGY_METRICS + SHARED_RULE_METRICS + QUIET_RULE_METRICS + SMOOTHING_METRICS + REFINE_METRICS + REFINE_INDEX_METRICS
+CRITICAL_METRICS += PIPELINE_FIELDS + MAPPING_SCHEDULE_METRICS + ORDERED_MAPPING_METRICS + GENERATION_METRICS + OPERATION_V5_METRICS + GROUP_METRICS + TOPOLOGY_METRICS + SHARED_RULE_METRICS + QUIET_RULE_METRICS + SMOOTHING_METRICS + REFINE_METRICS + REFINE_INDEX_METRICS
+CRITICAL_SUMMARY_METRICS += PIPELINE_FIELDS + MAPPING_SCHEDULE_METRICS + ORDERED_MAPPING_METRICS + GROUP_METRICS + TOPOLOGY_METRICS + SHARED_RULE_METRICS + QUIET_RULE_METRICS + SMOOTHING_METRICS + REFINE_METRICS + REFINE_INDEX_METRICS
 
 def critical_rank_details(rows, result):
     """Retain phase maxima and the slowest-compute rank's node, never all mesh data."""
@@ -982,6 +1029,12 @@ def critical_overview(root,ranks,selected):
             f"前沿={compact(r['kernel_front_seconds_median'])}s；域内修复={compact(r['kernel_domain_repair_seconds_median'])}s；"
             f"外层修复={compact(r['kernel_repair_seconds_median'])}s；优化={compact(r['kernel_optimization_seconds_median'])}s；"
             f"借核={r['borrowed_repeats']}/{r['measured_repeats']} 次运行。")
+        if r.get('pipeline_parents_median'):
+            lines.append(f"  关键进程体细化各项中位数，辅助写入父单元 {compact(r['pipeline_parallel_parents_median'],0)}，"
+                         f"辅助轮次 {compact(r['pipeline_parallel_passes_median'],0)}，"
+                         f"与节点内生成重叠启动 {compact(r['pipeline_overlap_passes_median'],0)}，"
+                         f"预分配及启动 {compact(r['pipeline_prepare_seconds_median'])} 秒，"
+                         f"写入 {compact(r['pipeline_write_seconds_median'])} 秒，交接等待 {compact(r['pipeline_wait_seconds_median'])} 秒。")
         if r.get('ordered_mapping_eligible_calls_median'):
             def om(key):
                 return compact(r.get('ordered_mapping_'+key+'_median'),3 if key.endswith('_seconds') else 0)
@@ -1248,12 +1301,13 @@ def inspect(path, sample_sink=None, timeline_sink=None, critical_sink=None, phas
                   'node_search_local':'node_fixed','node_search_idle':'node_fixed','node_search_remote':'node_fixed',
                   'node_search_online':'node_online','node_search_full':'node_online','node_search_elastic':'node_elastic'}
     requested_scheduler=metadata.get('kernel_scheduler')
-    if requested_scheduler in rule_aliases:
+    base_scheduler=kernel_route(requested_scheduler)
+    if base_scheduler in rule_aliases:
         expected_mode=('4' if rows[0]['repeat']<=0 else '3') if requested_scheduler.startswith('node_search_') else ('2' if rows[0]['repeat']<=0 else '1')
-        if requested_scheduler in ('node_engineered','node_engineered_refine','node_engineered_refine_hash','node_recovery_fixed'):expected_mode='0'
+        if base_scheduler in ('node_engineered','node_engineered_refine','node_engineered_refine_hash','node_recovery_fixed'):expected_mode='0'
         if metadata.get('rule_search_mode')!=expected_mode or metadata.get('rule_search_profile')!='rule_search_v1':
             raise ValueError('规则搜索模式或诊断缺失')
-        metadata['kernel_scheduler']=rule_aliases[requested_scheduler]
+        metadata['kernel_scheduler']=rule_aliases[base_scheduler]
     if metadata.get("core_only") != "true":
         raise ValueError("performance comparison requires core_only=true")
     compute = [sum(seconds(r, stage) for stage in COMPUTE) for r in rows]
@@ -1295,23 +1349,24 @@ def inspect(path, sample_sink=None, timeline_sink=None, critical_sink=None, phas
         'timing_boundary','core_only','partition_seed','partition_variant','rank_shift')}
     result['comparison_scheduler']=requested_scheduler
     result['engineering_baseline_contract']=metadata.get('engineering_baseline_contract','off')
-    if requested_scheduler in ('node_engineered','node_engineered_refine','node_engineered_refine_hash') and result['engineering_baseline_contract']!=('fixed_recovery_refine_hash_v1' if requested_scheduler=='node_engineered_refine_hash' else 'fixed_recovery_refine_v1' if requested_scheduler=='node_engineered_refine' else 'fixed_recovery_v1'):
+    result.update(inspect_pipeline(rows,metadata,requested_scheduler,rows[0]['repeat']))
+    if base_scheduler in ('node_engineered','node_engineered_refine','node_engineered_refine_hash') and result['engineering_baseline_contract']!=('fixed_recovery_refine_hash_v1' if base_scheduler=='node_engineered_refine_hash' else 'fixed_recovery_refine_v1' if base_scheduler=='node_engineered_refine' else 'fixed_recovery_v1'):
         raise ValueError('工程基准契约缺失或版本不符')
-    result.update(inspect_front_group(rows,metadata,requested_scheduler,rows[0]['repeat']))
-    result.update(inspect_recovery_topology(rows,metadata,requested_scheduler,rows[0]['repeat']))
-    result.update(inspect_shared_rules(rows,metadata,requested_scheduler,rows[0]['repeat']))
-    result.update(inspect_quiet_rules(rows,metadata,requested_scheduler,rows[0]['repeat']))
-    result.update(inspect_recovery_smoothing(rows,metadata,requested_scheduler,rows[0]['repeat']))
-    result.update(inspect_refinement(rows,metadata,requested_scheduler,rows[0]['repeat']))
-    result.update(inspect_refine_index(rows,metadata,requested_scheduler,rows[0]['repeat']))
-    result.update(inspect_ordered_mapping(rows,metadata,requested_scheduler,rows[0]['repeat']))
+    result.update(inspect_front_group(rows,metadata,base_scheduler,rows[0]['repeat']))
+    result.update(inspect_recovery_topology(rows,metadata,base_scheduler,rows[0]['repeat']))
+    result.update(inspect_shared_rules(rows,metadata,base_scheduler,rows[0]['repeat']))
+    result.update(inspect_quiet_rules(rows,metadata,base_scheduler,rows[0]['repeat']))
+    result.update(inspect_recovery_smoothing(rows,metadata,base_scheduler,rows[0]['repeat']))
+    result.update(inspect_refinement(rows,metadata,base_scheduler,rows[0]['repeat']))
+    result.update(inspect_refine_index(rows,metadata,base_scheduler,rows[0]['repeat']))
+    result.update(inspect_ordered_mapping(rows,metadata,base_scheduler,rows[0]['repeat']))
     if metadata.get('search_revision') in ('matched_tasks_v4','generation_tail_v5'):
         result['search_revision']=metadata['search_revision']
         extra=()
         if metadata.get('node_work_policy')=='operation_exploration_v3': extra+=OPERATION_V4_METRICS
         if metadata.get('search_remote')=='completed_anchor_demand_v3': extra+=SEARCH_SIZE_METRICS
         if metadata['search_revision']=='generation_tail_v5':
-            result.update(inspect_generation(rows,metadata,requested_scheduler))
+            result.update(inspect_generation(rows,metadata,base_scheduler))
             if metadata.get('node_work_policy')=='operation_exploration_v3': extra+=OPERATION_V5_METRICS
         for key in extra:
             values=[row.get('metrics',{}).get(key) for row in rows]
@@ -1867,6 +1922,8 @@ def write_overview(root, runs, summaries, errors):
 def node_comparison_control(threads, scheduler, selected):
     """Focused rule experiments retain their declared elastic control."""
     available={(int(t),s) for t,s in selected}
+    if scheduler=='node_engineered_pipeline': return 'node_engineered'
+    if scheduler in PIPELINE_MODES: return 'node_rules_recovery_refine_hash'
     if scheduler in ('node_mapping_tasks','node_mapping_joint','node_mapping_capacity'):
         return 'node_rules_recovery_refine_hash'
     if scheduler=='node_rules_recovery_refine_hash' and (int(threads),'node_rules_recovery_refine') in available:
@@ -1950,7 +2007,7 @@ def kernel_overview(root, ranks):
                         value=row.get(key+'_median')
                         report[-1][key]=float(value) if value not in (None,'') else None
                     for key,value in row.items():
-                        if key.startswith(('coop_','sync_','kernel_front_','kernel_rules_','search_policy_','search_remote_','search_subtree_','ordered_mapping_')) and key.endswith('_median'):
+                        if key.startswith(('coop_','sync_','kernel_front_','kernel_rules_','search_policy_','search_remote_','search_subtree_','ordered_mapping_','pipeline_','refine_')) and key.endswith('_median'):
                             report[-1][key[:-7]]=float(value) if value not in (None,'') else None
             except (OSError,ValueError,KeyError) as error:
                 issues.append(f"{folder}: {error}")

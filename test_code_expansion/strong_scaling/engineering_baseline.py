@@ -10,10 +10,24 @@ import math
 from pathlib import Path
 from statistics import median
 
+PIPELINE_MODES={'node_refine_serial':1,'node_refine_tail':2,'node_refine_overlap':3,'node_engineered_pipeline':4,'node_refine_flat':5}
+def kernel_route(name):
+    if name=='node_engineered_pipeline': return 'node_engineered_refine_hash'
+    if name in PIPELINE_MODES: return 'node_rules_recovery_refine_hash'
+    return name
+
 REFERENCE = ('node_engineered', 'baseline')
 CONTRACT = 'fixed_recovery_v1'
 WORK = ('scaling_kernel_work_sha256', 'scaling_work_sha256')
 INCREMENTS = (
+    ('仅替换完整边索引', ('node_rules_recovery_refine_hash','sparse'), ('node_refine_flat','sparse')),
+    ('固定槽位批量写入', ('node_refine_flat','sparse'), ('node_refine_serial','sparse')),
+    ('紧凑索引与批量写入', ('node_rules_recovery_refine_hash','sparse'), ('node_refine_serial','sparse')),
+    ('本节点内核完成后并行写入', ('node_refine_serial','sparse'), ('node_refine_tail','sparse')),
+    ('允许与其他进程生成重叠', ('node_refine_tail','sparse'), ('node_refine_overlap','sparse')),
+    ('尾部并行相对完整版本', ('node_rules_recovery_refine_hash','sparse'), ('node_refine_tail','sparse')),
+    ('重叠并行相对完整版本', ('node_rules_recovery_refine_hash','sparse'), ('node_refine_overlap','sparse')),
+    ('相同批量细化机制对照', ('node_engineered_pipeline','baseline'), ('node_refine_overlap','sparse')),
     ('映射验证任务增量', ('node_rules_recovery_refine_hash','sparse'), ('node_mapping_tasks','sparse')),
     ('仅解除规则核数上限', ('node_rules_recovery_refine_hash','sparse'), ('node_mapping_capacity','sparse')),
     ('调用边界联合调度增量', ('node_mapping_tasks','sparse'), ('node_mapping_joint','sparse')),
@@ -81,9 +95,18 @@ def read_arm(folder, scheduler, algorithm, ranks, threads, seed, repeats):
         for name in ('kernel_rules_mismatches', 'kernel_group_mismatches',
                      'kernel_topology_mismatches', 'kernel_shared_mismatches', 'kernel_quiet_mismatches', 'kernel_smoothing_mismatches', 'ordered_mapping_mismatches'):
             require(r.get(name, 0) == 0, name + '非零')
-        if scheduler in ('node_rules_recovery_dag','node_rules_recovery_dag_compact','node_rules_recovery_dag_stream'):
-            stream=scheduler=='node_rules_recovery_dag_stream'
-            compact=stream or scheduler=='node_rules_recovery_dag_compact'
+        base_scheduler=kernel_route(scheduler)
+        if scheduler in PIPELINE_MODES:
+            flat_only=scheduler=='node_refine_flat'
+            written=0 if flat_only else r['refine_parent_elements']
+            require(r.get('refine_pipeline_profile')==('flat_only_v1' if flat_only else 'ordered_children_v1') and
+                    r.get('refine_pipeline_mode')==str(PIPELINE_MODES[scheduler]) and
+                    r.get('pipeline_parents')==written and
+                    r.get('pipeline_verified_children')==(8*written if repeat==0 else 0),
+                    '批量细化身份、父单元覆盖或预热子单元核对不完整')
+        if base_scheduler in ('node_rules_recovery_dag','node_rules_recovery_dag_compact','node_rules_recovery_dag_stream'):
+            stream=base_scheduler=='node_rules_recovery_dag_stream'
+            compact=stream or base_scheduler=='node_rules_recovery_dag_compact'
             expected=('6' if repeat==0 else '5') if stream else ('4' if repeat==0 else '3') if compact else ('2' if repeat==0 else '1')
             require(r.get('recovery_smoothing_profile')=='color_dependency_v1' and
                     r.get('recovery_smoothing_mode')==expected, '缺少恢复平滑候选身份')
@@ -98,7 +121,7 @@ def read_arm(folder, scheduler, algorithm, ranks, threads, seed, repeats):
                 raw=r.get('kernel_smoothing_raw_edges');removed=r.get('kernel_smoothing_deduplicated_edges')
                 require(isinstance(raw,(int,float)) and isinstance(removed,(int,float)) and
                         raw>=removed>=0 and raw-removed==r.get('kernel_smoothing_edges'), '紧凑依赖边计数不一致')
-        if scheduler == 'node_rules_recovery_surface':
+        if base_scheduler == 'node_rules_recovery_surface':
             sweeps=r.get('kernel_gen_recovery_sweeps',0)
             require(sweeps>0 and r.get('recovery_surface_reuse')=='post_swap_v1' and
                     r.get('recovery_topology_detail_profile')=='preparation_costs_v2' and
@@ -107,7 +130,7 @@ def read_arm(folder, scheduler, algorithm, ranks, threads, seed, repeats):
                     r.get('kernel_topology_post_swap_verified')==(6*sweeps if repeat==0 else 0) and
                     r.get('kernel_topology_skipped_rebuilds')==31*sweeps and
                     r.get('recovery_smoothing_mode')=='0', '换边后表面复用身份、覆盖或重放不完整')
-        if scheduler == 'node_rules_recovery_open':
+        if base_scheduler == 'node_rules_recovery_open':
             sweeps=r.get('kernel_gen_recovery_sweeps',0)
             require(sweeps>0 and r.get('recovery_open_boundary')=='deferred_v1' and
                     r.get('recovery_topology_detail_profile')=='preparation_costs_v2' and
@@ -122,7 +145,7 @@ def read_arm(folder, scheduler, algorithm, ranks, threads, seed, repeats):
                     r.get('kernel_topology_post_swap_reuses')==0 and
                     r.get('kernel_topology_post_swap_verified')==0 and
                     r.get('recovery_smoothing_mode')=='0', '开面边界省略身份、覆盖或重放不完整')
-        if scheduler == 'node_rules_recovery_band':
+        if base_scheduler == 'node_rules_recovery_band':
             sweeps=r.get('kernel_gen_recovery_sweeps',0)
             require(sweeps>0 and r.get('recovery_environment')=='two_layer_v1' and
                     r.get('recovery_topology_detail_profile')=='preparation_costs_v2' and
@@ -140,8 +163,8 @@ def read_arm(folder, scheduler, algorithm, ranks, threads, seed, repeats):
                     r.get('kernel_topology_boundary_skipped')==0 and
                     r.get('kernel_topology_boundary_verified')==0 and
                     r.get('recovery_smoothing_mode')=='0', '两层邻域分类身份、覆盖或重放不完整')
-        if scheduler in ('node_engineered','node_engineered_refine','node_engineered_refine_hash'):
-            contract='fixed_recovery_refine_hash_v1' if scheduler=='node_engineered_refine_hash' else 'fixed_recovery_refine_v1' if scheduler=='node_engineered_refine' else CONTRACT
+        if base_scheduler in ('node_engineered','node_engineered_refine','node_engineered_refine_hash'):
+            contract='fixed_recovery_refine_hash_v1' if base_scheduler=='node_engineered_refine_hash' else 'fixed_recovery_refine_v1' if base_scheduler=='node_engineered_refine' else CONTRACT
             require(r.get('engineering_baseline_contract') == contract and
                     r.get('generation_recovery') == 'ordered_team_v1' and
                     r.get('rule_search_mode') == 0, '工程基准配置不符')
@@ -154,7 +177,7 @@ def read_arm(folder, scheduler, algorithm, ranks, threads, seed, repeats):
                     r.get('quiet_rule_parallelism') == 'off' and
                     r.get('shared_rule_preparation') == 'off' and
                     r.get('recovery_smoothing_mode','0') == '0', '工程基准混入其他候选')
-        if scheduler in ('node_engineered_refine','node_rules_recovery_refine','node_engineered_refine_hash','node_rules_recovery_refine_hash','node_mapping_tasks','node_mapping_joint','node_mapping_capacity'):
+        if base_scheduler in ('node_engineered_refine','node_rules_recovery_refine','node_engineered_refine_hash','node_rules_recovery_refine_hash','node_mapping_tasks','node_mapping_joint','node_mapping_capacity'):
             require(r.get('volume_refine_profile')=='bounded_edge_cache_v1' and
                     r.get('volume_refine_cache_mode')==('2' if repeat==0 else '1') and
                     r.get('refine_cache_capacity')==65536 and
@@ -167,9 +190,9 @@ def read_arm(folder, scheduler, algorithm, ranks, threads, seed, repeats):
                     r.get('refine_cache_mismatches')==0 and
                     r.get('refine_cache_verified')==(r['refine_cache_hits'] if repeat==0 else 0),
                     '细化缓存身份、工作量或逐命中重放不完整')
-        if scheduler in ('node_engineered_refine_hash','node_rules_recovery_refine_hash','node_mapping_tasks','node_mapping_joint','node_mapping_capacity'):
+        if base_scheduler in ('node_engineered_refine_hash','node_rules_recovery_refine_hash','node_mapping_tasks','node_mapping_joint','node_mapping_capacity'):
             queries=r.get('refine_index_queries',0)
-            require(r.get('volume_refine_index_profile')=='persistent_hash_v1' and
+            require(r.get('volume_refine_index_profile')==('flat_index_v1' if scheduler in PIPELINE_MODES else 'persistent_hash_v1') and
                     r.get('volume_refine_index_mode')==('2' if repeat==0 else '1') and
                     r.get('refine_index_migrations')==ranks and queries>0 and
                     queries==r['refine_surface_edge_queries']+r['refine_cache_misses']+r['refine_cache_verified'] and
@@ -293,10 +316,17 @@ def engineering_report(root, ranks, selected):
         hash_candidate=('node_rules_recovery_refine_hash','sparse')
         mapping_study=any((s,'sparse') in available for s in
                           ('node_mapping_tasks','node_mapping_joint','node_mapping_capacity'))
-        if mapping_study and hash_candidate not in available:
-            failures[(threads,seed,*hash_candidate)]='映射研究缺少同批冻结完整版本'
-            issues.append('映射研究缺少同批冻结完整版本')
-        if hash_candidate in available and (hash_reference in available or not mapping_study):
+        pipeline_study=any(s in PIPELINE_MODES for s,a in available)
+        if pipeline_study:
+            for required in (hash_candidate,('node_engineered_pipeline','baseline'),
+                             ('node_refine_flat','sparse'),('node_refine_serial','sparse'),
+                             ('node_refine_tail','sparse'),
+                             ('node_refine_overlap','sparse')):
+                if required not in available: issues.append('批量细化缺少同批对照 '+required[0])
+        if (mapping_study or pipeline_study) and hash_candidate not in available:
+            failures[(threads,seed,*hash_candidate)]='研究对照缺少同批冻结完整版本'
+            issues.append('研究对照缺少同批冻结完整版本')
+        if hash_candidate in available and (hash_reference in available or not (mapping_study or pipeline_study)):
             if hash_reference not in available:
                 failures[(threads,seed,*hash_reference)]='缺少同批完整索引工程基准'
             row, detail = compare(hash_reference, hash_candidate,
@@ -331,6 +361,15 @@ def engineering_report(root, ranks, selected):
                          f"降幅{row['paired_reduction_pct']:.2f}%，加速比{row['paired_speedup']:.4f}，"
                          f"胜出{row['paired_wins']}/{row['paired_count']}（t{row['threads']}/seed{row['seed']}）。")
     for (threads,seed,scheduler,algorithm),records in sorted(arms.items()):
+        if scheduler in PIPELINE_MODES and scheduler!='node_refine_flat':
+            timed=[r for rep,r in records.items() if rep>0]
+            parents=sum(r['pipeline_parents'] for r in timed)
+            helped=sum(r['pipeline_parallel_parents'] for r in timed)
+            overlap=sum(r['pipeline_overlap_passes'] for r in timed)
+            lines.append(f"{scheduler}（t{threads}，种子{seed}）正式轮累计辅助写入 {helped}/{parents} 个父单元，"
+                         f"其余进程内核仍在运行时启动 {overlap} 次。")
+            if not helped and PIPELINE_MODES[scheduler]!=1:
+                lines.append('本组未覆盖并行写入，不据此判断辅助线程收益。')
         if not scheduler.startswith('node_mapping_') or records[0].get('mapping_schedule_schema')!='rule_tail_v2':
             continue
         measured=[r for rep,r in records.items() if rep>0]

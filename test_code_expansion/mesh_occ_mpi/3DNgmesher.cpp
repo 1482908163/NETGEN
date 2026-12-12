@@ -22,6 +22,8 @@ namespace nglib
 #include <nglib.h>
 }
 #include "ng_mesh_audit.h"
+#include <memory>
+#include "refine_pipeline.h"
 //数组排序，整个数组元素将按升序排序
 void SortInt(int *v)
 {
@@ -918,12 +920,14 @@ void BarycMidPoint(Barycentric p1, Barycentric p2, Barycentric &res)
 }
 
 
-void Refineforvol(void *submesh, int belongNumberPartition, std::list<xdFace> &newfaces, std::map<Barycentric, int, CompBarycentric> &baryc2locvrtxmap, std::map<IntPair, int, IntPairCompare> &edgemap, int edge_cache_mode, mesh_refine::EdgeIndex *edge_index)
+void Refineforvol(void *submesh, int belongNumberPartition, std::list<xdFace> &newfaces, std::map<Barycentric, int, CompBarycentric> &baryc2locvrtxmap, std::map<IntPair, int, IntPairCompare> &edgemap, int edge_cache_mode, mesh_refine::EdgeIndex *edge_index, int pipeline, mesh_node::NodeResources *resources)
 {
 	const double surface_start = MPI_Wtime();
 	if(edge_index) {
 		const double begin = MPI_Wtime();
-		if(edge_index->activate(edgemap,edge_cache_mode==2))
+		const int parents=nglib::Ng_GetNE((nglib::Ng_Mesh *)submesh);
+		if(parents<0) throw std::runtime_error("invalid parent count");
+		if(edge_index->activate(edgemap,edge_cache_mode==2,pipeline!=0,parents))
 			scaling::Profiler::instance().add_metric("refine_index_migration_seconds",MPI_Wtime()-begin);
 	}
 	int v[3];
@@ -1032,6 +1036,23 @@ void Refineforvol(void *submesh, int belongNumberPartition, std::list<xdFace> &n
 	mesh_refine::EdgeCache edge_cache(edge_cache_mode != 0);
 	std::uint64_t queries=0, hits=0, misses=0, verified=0, map_hits=0, inserts=0;
 	int oldne = nglib::Ng_GetNE((nglib::Ng_Mesh *)submesh);
+	static const int reftab[8][4] =
+		{{0, 4, 5, 6},
+		 {4, 1, 7, 8},
+		 {5, 7, 2, 9},
+		 {6, 8, 9, 3},
+		 {4, 5, 6, 8},
+		 {4, 5, 8, 7},
+		 {5, 6, 8, 9},
+		 {5, 7, 9, 8}};
+	std::unique_ptr<mesh_refine::ChildWriter> writer;
+	// Mode 5 isolates flat indexing with the original per-element writes.
+	if(pipeline && pipeline!=5 && oldne) {
+		const double prepare=MPI_Wtime();
+		writer=std::make_unique<mesh_refine::ChildWriter>((nglib::Ng_Mesh *)submesh,
+			oldne,edge_cache_mode==2,pipeline,resources,reftab);
+		scaling::Profiler::instance().add_metric("pipeline_prepare_seconds",MPI_Wtime()-prepare);
+	}
 	int Ev[10];
 	double Evxyz[4][3];
 	double Euxyz[6][3];
@@ -1123,15 +1144,10 @@ void Refineforvol(void *submesh, int belongNumberPartition, std::list<xdFace> &n
 				cached->midpoint = Ev[k + 4];
 			}
 		}
-		static int reftab[8][4] =
-			{{0, 4, 5, 6},
-			 {4, 1, 7, 8},
-			 {5, 7, 2, 9},
-			 {6, 8, 9, 3},
-			 {4, 5, 6, 8},
-			 {4, 5, 8, 7},
-			 {5, 6, 8, 9},
-			 {5, 7, 9, 8}};
+		if(writer) {
+			writer->append(Ev,domainidx);
+			continue;
+		}
 
 		int pointindex[4];
 		for (int j = 0; j < 8; j++)
@@ -1146,6 +1162,7 @@ void Refineforvol(void *submesh, int belongNumberPartition, std::list<xdFace> &n
 				nglib::Ng_AddVolumeElement((nglib::Ng_Mesh *)submesh, nglib::NG_TET, pointindex, domainidx);
 		}
 	}
+	if(writer) writer->finish();
 	const double volume_end = MPI_Wtime();
 	auto &profile = scaling::Profiler::instance();
 	profile.add_metric("refine_calls", 1);
