@@ -1,0 +1,15 @@
+kind,comparison,ranks,threads,seed,control,candidate,status,reason,control_median_seconds,candidate_median_seconds,paired_saved_seconds,paired_reduction_pct,paired_speedup,paired_wins,paired_count
+total,相对工程基准,256,4,-1,node_engineered+baseline,node_engineered_pipeline+baseline,valid,,68.60790564200033,70.82183077200011,-2.1396013540004333,-3.115218262614672,0.9697889572935703,1,3
+total,相对工程基准,256,4,-1,node_engineered+baseline,node_refine_flat+sparse,valid,,68.60790564200033,47.008659825999985,21.088015886999756,30.7037439898146,1.443079406559882,3,3
+total,相对工程基准,256,4,-1,node_engineered+baseline,node_refine_overlap+sparse,valid,,68.60790564200033,47.594028514,21.01387712800033,30.62894418851939,1.4415233966130647,3,3
+total,相对工程基准,256,4,-1,node_engineered+baseline,node_refine_serial+sparse,valid,,68.60790564200033,47.56888825199985,20.870133437000277,30.419429425380994,1.4371828108646918,3,3
+total,相对工程基准,256,4,-1,node_engineered+baseline,node_refine_tail+sparse,valid,,68.60790564200033,47.46381295900028,20.356787539999686,29.639089634246417,1.4212436917057358,3,3
+total,相对工程基准,256,4,-1,node_engineered+baseline,node_rules_recovery_refine_hash+sparse,valid,,68.60790564200033,50.112949787999696,18.494955854000636,26.957470397811434,1.3690653999064635,3,3
+increment,仅替换完整边索引,256,4,-1,node_rules_recovery_refine_hash+sparse,node_refine_flat+sparse,valid,,50.112949787999696,47.008659825999985,3.338721123999676,6.66239193287158,1.0713795014768321,3,3
+increment,固定槽位批量写入,256,4,-1,node_refine_flat+sparse,node_refine_serial+sparse,valid,,47.008659825999985,47.56888825199985,-0.5602284259998669,-1.1917557915361199,0.9882227975766006,1,3
+increment,紧凑索引与批量写入,256,4,-1,node_rules_recovery_refine_hash+sparse,node_refine_serial+sparse,valid,,50.112949787999696,47.56888825199985,2.3751775829996404,4.739648320539325,1.0497546800634083,3,3
+increment,本节点内核完成后并行写入,256,4,-1,node_refine_serial+sparse,node_refine_tail+sparse,valid,,47.56888825199985,47.46381295900028,0.2739592459997766,0.5738836006492165,1.0057719603403212,2,3
+increment,允许与其他进程生成重叠,256,4,-1,node_refine_tail+sparse,node_refine_overlap+sparse,valid,,47.46381295900028,47.594028514,-0.13021555499972237,-0.27434701698365593,0.9972640358661503,1,3
+increment,尾部并行相对完整版本,256,4,-1,node_rules_recovery_refine_hash+sparse,node_refine_tail+sparse,valid,,50.112949787999696,47.46381295900028,2.649136828999417,5.286331856748516,1.055813822443801,3,3
+increment,重叠并行相对完整版本,256,4,-1,node_rules_recovery_refine_hash+sparse,node_refine_overlap+sparse,valid,,50.112949787999696,47.594028514,2.5189212739996947,5.026487733521701,1.052925153693572,3,3
+increment,相同批量细化机制对照,256,4,-1,node_engineered_pipeline+baseline,node_refine_overlap+sparse,valid,,70.82183077200011,47.594028514,24.02771121800015,33.90571587939986,1.5129901372035919,3,3

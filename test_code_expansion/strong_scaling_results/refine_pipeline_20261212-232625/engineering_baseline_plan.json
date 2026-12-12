@@ -1,0 +1,58 @@
+{
+  "schema": "engineering_baseline_v1",
+  "baseline": "node_engineered/baseline",
+  "baseline_contract": "fixed_recovery_v1",
+  "arms": [
+    {
+      "scheduler": "node_engineered",
+      "algorithm": "baseline"
+    },
+    {
+      "scheduler": "node_rules_recovery_refine_hash",
+      "algorithm": "sparse"
+    },
+    {
+      "scheduler": "node_engineered_pipeline",
+      "algorithm": "baseline"
+    },
+    {
+      "scheduler": "node_refine_flat",
+      "algorithm": "sparse"
+    },
+    {
+      "scheduler": "node_refine_serial",
+      "algorithm": "sparse"
+    },
+    {
+      "scheduler": "node_refine_tail",
+      "algorithm": "sparse"
+    },
+    {
+      "scheduler": "node_refine_overlap",
+      "algorithm": "sparse"
+    }
+  ],
+  "process_counts": [
+    256,
+    512,
+    1024
+  ],
+  "levels": [
+    4
+  ],
+  "refines": 2,
+  "threads": 4,
+  "ranks_per_node": 4,
+  "seeds": [
+    -1
+  ],
+  "warmups": 1,
+  "repeats": 3,
+  "total_runs": 84,
+  "start_epoch": 1797089306,
+  "excluded_nodes": "cn3800",
+  "refine_pipeline_study": "ordered_children_v1",
+  "source_revision": "385c2b75",
+  "research_reference": "node_rules_recovery_refine_hash/sparse",
+  "matched_baseline": "node_engineered_pipeline/baseline"
+}
