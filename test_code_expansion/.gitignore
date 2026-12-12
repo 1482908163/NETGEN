@@ -63,6 +63,7 @@ strong_scaling_results/**/.*.tmp
 # 保序映射批次的离线复算需要成功标记，仍忽略运行中标记、锁和原始明细。
 !strong_scaling_results/ordered_mapping_*/levels*/kernel_*/p*/**/repeat_*/SUCCESS
 !strong_scaling_results/refine_pipeline_*/levels*/kernel_*/p*/**/repeat_*/SUCCESS
+!strong_scaling_results/halo_projection_*/levels*/kernel_*/p*/**/repeat_*/SUCCESS
 
 # 保留故障摘要，排除崩溃转储和切换账户时的链接路径备份。
 strong_scaling_results/**/core

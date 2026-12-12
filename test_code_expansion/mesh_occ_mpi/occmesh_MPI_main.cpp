@@ -30,6 +30,7 @@ namespace nglib {
 #include <nglib.h>
 }
 #include "ng_mesh_audit.h"
+#include "halo_projection.h"
 #include "createElmerOutput.h"
 
 //打印帮助信息
@@ -329,7 +330,12 @@ int main(int argc, char **argv) {
     const int smoothing_mode=smoothing_stream?(profile_repeat<=0?6:5):smoothing_compact?(profile_repeat<=0?4:3):smoothing_dag?(profile_repeat<=0?2:1):0;
     const int mapping_mode=requested_scheduler=="node_mapping_tasks"?1:
         requested_scheduler=="node_mapping_joint"?2:requested_scheduler=="node_mapping_capacity"?3:0;
-    const int refine_pipeline=requested_scheduler=="node_refine_serial"?1:
+    const int halo_mode=requested_scheduler=="node_halo_scan"?1:requested_scheduler=="node_halo_project"?2:
+        (requested_scheduler=="node_halo_stream" || requested_scheduler=="node_engineered_halo")?3:0;
+    const bool halo_study=halo_mode || (std::getenv("HALO_EXPERIMENT") && std::string(std::getenv("HALO_EXPERIMENT"))=="1");
+    const bool match_output=validate_volume && halo_study && (halo_mode || requested_scheduler=="node_engineered_pipeline");
+    const int refine_pipeline=requested_scheduler=="node_engineered_halo"?4:halo_mode?3:
+        requested_scheduler=="node_refine_serial"?1:
         requested_scheduler=="node_refine_tail"?2:requested_scheduler=="node_refine_overlap"?3:
         requested_scheduler=="node_engineered_pipeline"?4:requested_scheduler=="node_refine_flat"?5:0;
     const bool hash_engineered=requested_scheduler=="node_engineered_refine_hash" || refine_pipeline==4;
@@ -555,9 +561,11 @@ int main(int argc, char **argv) {
     profiler.add_metadata("timing_mode",profile_split?"split":"natural");
     profiler.add_metadata("timing_boundary","post_coarse_barrier_to_adjacency_complete");
     profiler.add_metadata("core_only",profile_core_only?"true":"false");
+    if(halo_study) profiler.add_metadata("halo_algorithm",halo_mode==3?"late_prefix":halo_mode==2?"project":
+        halo_mode==1?"scan":"legacy");
     if(validate_volume) {
-        profiler.add_metadata("mesh_quality","volume_audit_v1");
-        profiler.add_metadata("mesh_integrity","stage_fingerprint_v1");
+        profiler.add_metadata("mesh_quality",match_output?"halo_match_v1":"volume_audit_v1");
+        profiler.add_metadata("mesh_integrity",halo_study?"ordered_adjacency_v1":"stage_fingerprint_v1");
         profiler.add_metadata("quality_face_reference",research.verify_faces?"allgather":"baseline");
     }
     profiler.add_metadata("partition_contract",research.mesh_tasks>0?"fixed closed tasks; rank zero dispatcher":"one partition per MPI rank");
@@ -1081,8 +1089,10 @@ int main(int argc, char **argv) {
         time[4] = double(currtime4 - currtime3);
         }
 
+        std::unique_ptr<mesh_halo::Plan> halo;
+        if(halo_mode && isComputeAdj) halo=std::make_unique<mesh_halo::Plan>(halo_mode,MPI_COMM_WORLD,id,p,validate_volume);
         mesh_audit::Connectivity validated_connectivity;
-        if(validate_volume)
+        if(validate_volume && !halo_study)
             validated_connectivity=mesh_audit::checkpoint({submesh},MPI_COMM_WORLD,"kernel_complete");
         {
             scaling::StageScope profile_stage("volume_refine", "compute");
@@ -1099,12 +1109,13 @@ int main(int argc, char **argv) {
             for (i = 0; i < numrefine; i++) {
                 try {
                     Refineforvol(submesh, id, newfaces, baryc2locvrtxmap, edgemap,
-                                 refine_cache_mode, refine_hash?&edge_index:nullptr,refine_pipeline,node_resources.get());
+                                 refine_cache_mode, refine_hash?&edge_index:nullptr,refine_pipeline,node_resources.get(),
+                                 halo && i==numrefine-1?halo->project():nullptr);
                 } catch(const std::exception &error) {
                     std::cerr<<"体细化失败，进程 "<<id<<"："<<error.what()<<std::endl;
                     MPI_Abort(MPI_COMM_WORLD,6);
                 }
-                if(validate_volume)
+                if(validate_volume && !halo_study)
                     validated_connectivity=mesh_audit::checkpoint({submesh},MPI_COMM_WORLD,
                         ("refine_"+std::to_string(i+1)).c_str());
             }
@@ -1137,12 +1148,12 @@ int main(int argc, char **argv) {
         profiler.set_metric("local_points_before_adjacency", local_points_before_adjacency);
         profiler.set_metric("local_surface_elements_before_adjacency", local_surface_elements_before_adjacency);
         profiler.set_metric("local_volume_elements_before_adjacency", local_volume_elements_before_adjacency);
-        if(validate_volume) {
+        if(validate_volume && !match_output) {
             scaling::StageScope quality_stage("volume_audit", "validation");
             const auto quality=mesh_audit::inspect(mesh_audit::NgAccess{submesh});
             quality.report(profiler);
             mesh_audit::report_evidence({submesh},MPI_COMM_WORLD,quality);
-            mesh_audit::checkpoint({submesh},MPI_COMM_WORLD,"audit_complete",&validated_connectivity);
+            if(!halo_study) mesh_audit::checkpoint({submesh},MPI_COMM_WORLD,"audit_complete",&validated_connectivity);
             // VerifyFaceClosure has already returned successfully in PartFaceCreate.
             profiler.set_metric("quality_face_reference_passed",research.verify_faces?1:0);
         }
@@ -1179,9 +1190,15 @@ int main(int argc, char **argv) {
             }
             // cout << id << "start com_barycoords" << endl;
 
-            GlobalId *newid = com_barycoords(submesh, MPI_COMM_WORLD, barycvrtx2adjprocsmap,
-                                        baryc2locvrtxmap, adjbarycs, numParts, VEgid, id);
-            if(validate_volume)
+            GlobalId *newid=nullptr;
+            try {
+                newid = com_barycoords(submesh,MPI_COMM_WORLD,barycvrtx2adjprocsmap,
+                                       baryc2locvrtxmap,adjbarycs,numParts,VEgid,id,halo.get());
+            } catch(const std::exception &e) {
+                std::cerr<<"邻接交换失败，进程 "<<id<<" "<<e.what()<<std::endl;
+                MPI_Abort(MPI_COMM_WORLD,86);
+            }
+            if(validate_volume && !halo_study)
                 mesh_audit::checkpoint({submesh},MPI_COMM_WORLD,"vertex_numbering_complete",&validated_connectivity);
 
 
@@ -1349,7 +1366,9 @@ int main(int argc, char **argv) {
                 fflush(stdout);
             }
             netgen_mpi_checkpoint(MPI_COMM_WORLD, "com_baryVolumeElements.begin");
-            newid = com_baryVolumeElements(
+            if(halo) {
+                newid=halo->install(submesh,newid,VEgid);
+            } else newid = com_baryVolumeElements(
                 submesh, MPI_COMM_WORLD, barycvrtx2adjprocsmap,
                 baryc2locvrtxmap, adjbarycs, newid, VEgid,
                 VEindexs, numParts, id);
@@ -1391,6 +1410,10 @@ int main(int argc, char **argv) {
                 // nglib::My_WriteOpenFOAMFormat(submesh,outfile);
             }
 
+            if(validate_volume && halo_study) {
+                if(halo) mesh_halo::report_order(submesh,newid,halo->ids);
+                else mesh_halo::report_order(submesh,newid,VEindexs);
+            }
             free(newid);
             free(VEgid);
 

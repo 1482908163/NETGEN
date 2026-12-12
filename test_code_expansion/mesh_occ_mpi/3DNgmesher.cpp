@@ -24,6 +24,7 @@ namespace nglib
 #include "ng_mesh_audit.h"
 #include <memory>
 #include "refine_pipeline.h"
+#include "halo_projection.h"
 //数组排序，整个数组元素将按升序排序
 void SortInt(int *v)
 {
@@ -920,7 +921,7 @@ void BarycMidPoint(Barycentric p1, Barycentric p2, Barycentric &res)
 }
 
 
-void Refineforvol(void *submesh, int belongNumberPartition, std::list<xdFace> &newfaces, std::map<Barycentric, int, CompBarycentric> &baryc2locvrtxmap, std::map<IntPair, int, IntPairCompare> &edgemap, int edge_cache_mode, mesh_refine::EdgeIndex *edge_index, int pipeline, mesh_node::NodeResources *resources)
+void Refineforvol(void *submesh, int belongNumberPartition, std::list<xdFace> &newfaces, std::map<Barycentric, int, CompBarycentric> &baryc2locvrtxmap, std::map<IntPair, int, IntPairCompare> &edgemap, int edge_cache_mode, mesh_refine::EdgeIndex *edge_index, int pipeline, mesh_node::NodeResources *resources, mesh_halo::Projection *projection)
 {
 	const double surface_start = MPI_Wtime();
 	if(edge_index) {
@@ -1045,6 +1046,7 @@ void Refineforvol(void *submesh, int belongNumberPartition, std::list<xdFace> &n
 		 {4, 5, 8, 7},
 		 {5, 6, 8, 9},
 		 {5, 7, 9, 8}};
+	if(projection) projection->begin(nglib::Ng_GetNP((nglib::Ng_Mesh*)submesh),oldne,baryc2locvrtxmap,reftab);
 	std::unique_ptr<mesh_refine::ChildWriter> writer;
 	// Mode 5 isolates flat indexing with the original per-element writes.
 	if(pipeline && pipeline!=5 && oldne) {
@@ -1144,6 +1146,7 @@ void Refineforvol(void *submesh, int belongNumberPartition, std::list<xdFace> &n
 				cached->midpoint = Ev[k + 4];
 			}
 		}
+		if(projection) projection->visit(i,Ev);
 		if(writer) {
 			writer->append(Ev,domainidx);
 			continue;
@@ -1454,7 +1457,7 @@ GlobalId *com_barycoords(
 	std::map<Barycentric, int, CompBarycentric> &baryc2locvrtxmap,
 	std::map<int, std::list<int>> &adjbarycs,
 	int numprocs, GlobalId *newgVEid,
-	int mypid)
+	int mypid, mesh_halo::Plan *halo)
 {
 	MPI_Datatype mpibaryctype = barycentric_mpi_type(comm);
 	int num_s, num_r; // number of sends and receives ���ͺͽ��յ�����
@@ -1534,7 +1537,7 @@ GlobalId *com_barycoords(
 			if (ownerpid == mypid)
 			{
 				newglobalnocounter++;
-				newgid[locid] = newglobalnocounter;
+				newgid[locid] = halo ? mesh_halo::key(mypid,newglobalnocounter) : newglobalnocounter;
 				brcy.newgid = newglobalnocounter;
 				for (li = (ibc->second).begin(); li != (ibc->second).end(); ++li)
 				{
@@ -1565,7 +1568,7 @@ GlobalId *com_barycoords(
 			if (newgid[locid] == 0)
 			{
 				newglobalnocounter++;
-				newgid[locid] = newglobalnocounter;
+				newgid[locid] = halo ? mesh_halo::key(mypid,newglobalnocounter) : newglobalnocounter;
 			}
 		}
 	}
@@ -1578,47 +1581,50 @@ GlobalId *com_barycoords(
 	scaling::Profiler::instance().set_metric(
 		"adjacent_processes", static_cast<double>(neighbor_pids.size()));
 	scaling::Profiler::instance().mark_elapsed("vertex_arrival_elapsed");
-	ProfileCollectiveArrivalWait("vertex_count_pre_collective_wait", comm);
-	{
-		scaling::StageScope profile_stage("vertex_count_allgather", "communication");
-		netgen_mpi_check(comm, MPI_Allgather(&newglobalnocounter, 1, MPI_INT64_T,
-		                 gathered_counts.data(), 1, MPI_INT64_T, comm), "vertex_count/Allgather");
-	}
-	scaling::Profiler::instance().mark_elapsed("vertex_count_complete_elapsed");
-	globoffsets = checked_id_offsets(gathered_counts, comm);
-	scaling::Profiler::instance().add_communication(
-		"vertex_count_allgather", 1, 1, static_cast<std::uint64_t>(numprocs-1) * sizeof(GlobalCount),
-		static_cast<std::uint64_t>(numprocs-1) * sizeof(GlobalCount));
-	// add offsets to global numbers
-	// new
-	for (locid = 1; locid <= numverts; locid++)
-	{
-		if (newgid[locid] != -1)
+	if(halo) {
+		halo->start(newglobalnocounter,numNEs);
+	} else {
+		ProfileCollectiveArrivalWait("vertex_count_pre_collective_wait", comm);
 		{
-			newgid[locid] += globoffsets[mypid];
+			scaling::StageScope profile_stage("vertex_count_allgather", "communication");
+			netgen_mpi_check(comm, MPI_Allgather(&newglobalnocounter, 1, MPI_INT64_T,
+			                 gathered_counts.data(), 1, MPI_INT64_T, comm), "vertex_count/Allgather");
+		}
+		scaling::Profiler::instance().mark_elapsed("vertex_count_complete_elapsed");
+		globoffsets = checked_id_offsets(gathered_counts, comm);
+		scaling::Profiler::instance().add_communication(
+			"vertex_count_allgather", 1, 1, static_cast<std::uint64_t>(numprocs-1) * sizeof(GlobalCount),
+			static_cast<std::uint64_t>(numprocs-1) * sizeof(GlobalCount));
+		// add offsets to global numbers
+		// new
+		for (locid = 1; locid <= numverts; locid++)
+		{
+			if (newgid[locid] != -1)
+			{
+				newgid[locid] += globoffsets[mypid];
+			}
+		}
+		// now do global numbering of the interior vertices ���ڶ��ڲ��嵥Ԫ����ȫ�ֱ��
+		int locVEid;
+		const GlobalCount local_elements = numNEs;
+		ProfileCollectiveArrivalWait("element_count_pre_collective_wait", comm);
+		{
+			scaling::StageScope profile_stage("element_count_allgather", "communication");
+			netgen_mpi_check(comm, MPI_Allgather(&local_elements, 1, MPI_INT64_T,
+			                 gathered_counts.data(), 1, MPI_INT64_T, comm), "element_count/Allgather");
+		}
+		scaling::Profiler::instance().mark_elapsed("element_count_complete_elapsed");
+		globoffsetsVE = checked_id_offsets(gathered_counts, comm);
+		scaling::Profiler::instance().add_communication(
+			"element_count_allgather", 1, 1, static_cast<std::uint64_t>(numprocs-1) * sizeof(GlobalCount),
+			static_cast<std::uint64_t>(numprocs-1) * sizeof(GlobalCount));
+		// add offsets to global numbers
+		// new
+		for (locVEid = 1; locVEid <= numNEs; locVEid++)
+		{
+			newgVEid[locVEid] = globoffsetsVE[mypid] + locVEid;
 		}
 	}
-	// now do global numbering of the interior vertices ���ڶ��ڲ��嵥Ԫ����ȫ�ֱ��
-	int locVEid;
-	const GlobalCount local_elements = numNEs;
-	ProfileCollectiveArrivalWait("element_count_pre_collective_wait", comm);
-	{
-		scaling::StageScope profile_stage("element_count_allgather", "communication");
-		netgen_mpi_check(comm, MPI_Allgather(&local_elements, 1, MPI_INT64_T,
-		                 gathered_counts.data(), 1, MPI_INT64_T, comm), "element_count/Allgather");
-	}
-	scaling::Profiler::instance().mark_elapsed("element_count_complete_elapsed");
-	globoffsetsVE = checked_id_offsets(gathered_counts, comm);
-	scaling::Profiler::instance().add_communication(
-		"element_count_allgather", 1, 1, static_cast<std::uint64_t>(numprocs-1) * sizeof(GlobalCount),
-		static_cast<std::uint64_t>(numprocs-1) * sizeof(GlobalCount));
-	// add offsets to global numbers
-	// new
-	for (locVEid = 1; locVEid <= numNEs; locVEid++)
-	{
-		newgVEid[locVEid] = globoffsetsVE[mypid] + locVEid;
-	}
-	// new
 	std::uint64_t vertex_send_items = 0;
 	std::uint64_t vertex_receive_items = 0;
 	{
@@ -1701,7 +1707,8 @@ GlobalId *com_barycoords(
 					mesh_audit::reject(comm,"vertex_exchange_unpack",j+1,&locid,1,numverts);
 				if (newgid[locid] != -1)
 					printf("%d> Error: remote global id %d\n", mypid, locid);
-				newgid[locid] = (r_data[i][j].newgid + globoffsets[src[i]]);
+				newgid[locid] = halo ? mesh_halo::key(src[i],r_data[i][j].newgid)
+				                     : r_data[i][j].newgid + globoffsets[src[i]];
 			}
 		}
 		for (i = 0; i < num_r; i++)
@@ -1723,6 +1730,8 @@ GlobalId *com_barycoords(
 
 	}
 	MPI_Type_free(&mpibaryctype);
+	for(auto &entry:pidmap) delete entry.second;
+	if(halo) halo->route((nglib::Ng_Mesh*)submesh,adjbarycs,newgid,newgVEid);
 	return newgid;
 }
 

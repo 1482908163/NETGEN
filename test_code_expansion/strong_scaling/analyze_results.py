@@ -290,6 +290,7 @@ def ablation_reports(root, ranks, selected, indexed, paired_times):
                 if q['scheduler']!=scheduler or q['threads']!=int(threads): raise ValueError('quality scheduler mismatch')
                 quality[(scheduler,int(threads),q['algorithm'],str(q['seed']))]=q
                 flat.append(dict(scheduler=scheduler,threads=int(threads),algorithm=q['algorithm'],seed=q['seed'],
+                    quality_method=q['schema'],quality_source=q.get('reference_scheduler',scheduler),
                     structural_pass=q['structural_pass'],hard_errors=q['counts']['hard_errors'],
                     checked=q['counts']['checked'],elements=q['counts']['elements'],shape_min=q['shape_min'],
                     shape_mean=q['shape_mean'],angle_min=q['angle_min'],angle_max=q['angle_max'],
@@ -612,15 +613,70 @@ def inspect_recovery_smoothing(rows, metadata, scheduler, repeat):
     result['smoothing_overlap_covered']=result['kernel_smoothing_early_tasks']>0
     return result
 
-PIPELINE_MODES={'node_refine_serial':1,'node_refine_tail':2,'node_refine_overlap':3,'node_engineered_pipeline':4,'node_refine_flat':5}
+PIPELINE_MODES={'node_refine_serial':1,'node_refine_tail':2,'node_refine_overlap':3,'node_engineered_pipeline':4,'node_refine_flat':5,
+                'node_halo_scan':3,'node_halo_project':3,'node_halo_stream':3,'node_engineered_halo':4}
 def kernel_route(name):
-    if name=='node_engineered_pipeline': return 'node_engineered_refine_hash'
+    if name in ('node_engineered_pipeline','node_engineered_halo'): return 'node_engineered_refine_hash'
     if name in PIPELINE_MODES: return 'node_rules_recovery_refine_hash'
     return name
 
 PIPELINE_FIELDS=tuple('pipeline_'+k for k in (
     'blocks','parents','parallel_parents','parallel_passes','overlap_passes',
     'verified_children','prepare_seconds','write_seconds','wait_seconds'))
+
+HALO_MODES={'node_halo_scan':'scan','node_halo_project':'project',
+            'node_halo_stream':'late_prefix','node_engineered_halo':'late_prefix'}
+
+def inspect_halo(path, rows, result):
+    meta=rows[0]['metadata']
+    scheduler=meta['kernel_scheduler']
+    method=meta.get('halo_algorithm')
+    if method!=HALO_MODES.get(scheduler,'legacy'):
+        raise ValueError('邻接实验策略不匹配')
+    metrics=[r['metrics'] for r in sorted(rows,key=lambda r:r['rank'])]
+    sent=sum(m['volume_send_items'] for m in metrics)
+    received=sum(m['volume_receive_items'] for m in metrics)
+    total=result['volume_elements_sum']
+    if sent!=received or received!=sum(m['ghost_volume_elements_added'] for m in metrics):
+        raise ValueError('实际收发与新增邻接单元不一致')
+    candidates=total if method=='legacy' else sum(m['halo_candidates'] for m in metrics)
+    result.update(halo_algorithm=method,halo_sent=sent,halo_candidates=candidates,
+                  halo_candidate_fraction=candidates/total,
+                  halo_payload_bytes=sum(r['stages']['volume_payload_exchange']['send_bytes'] for r in rows),
+                  halo_post_arrival_seconds=result['core_seconds']-max(m['vertex_arrival_elapsed'] for m in metrics))
+    if method!='legacy':
+        result.update(halo_outside_points=sum(m['halo_outside_points'] for m in metrics),
+                      halo_prefix_wait_max_seconds=max(m['halo_prefix_wait_seconds'] for m in metrics))
+    for phase in ('volume_exchange_pack','volume_payload_exchange','halo_decode','halo_bind','volume_exchange_unpack'):
+        if any(phase in r['stages'] for r in rows):
+            result['halo_'+phase+'_max_seconds']=max(seconds(r,phase) for r in rows)
+    if result['repeat']!=0: return
+    # Only a matching warmup can reuse a same-job geometric audit. The local
+    # fingerprints include the entire ordered mesh after building the halo.
+    fields=('local_points_before_adjacency','local_surface_elements_before_adjacency',
+            'local_volume_elements_before_adjacency','ghost_points_added','ghost_volume_elements_added',
+            'halo_xyz_hi','halo_xyz_lo','halo_order_hi','halo_order_lo')
+    signature=hashlib.sha256(json.dumps([[int(m[k]) for k in fields] for m in metrics],
+                          separators=(',',':')).encode()).hexdigest()
+    result['halo_order_sha256']=signature
+    if meta.get('mesh_quality')!='halo_match_v1':
+        return
+    source='node_engineered' if meta['algorithm']=='baseline' else 'node_refine_overlap'
+    ref=(path.parents[4]/f"kernel_{source}_t{meta['kernel_threads']}"/
+         path.parents[2].name/path.parents[1].name/'repeat_0')
+    if not (ref/'SUCCESS').is_file():
+        raise ValueError('同批完整质量对照尚未成功 '+source)
+    other=json.loads((ref/'analysis_metrics.json').read_text())['result']
+    audit=other['mesh_quality']
+    if (other['comparison_scheduler']!=source or other['repeat']!=0 or
+        audit['schema']!='volume_audit_v1' or not audit['structural_pass'] or
+        audit['identity']!={k:meta[k] for k in QUALITY_IDENTITY} or
+        audit['algorithm']!=meta['algorithm'] or audit['ranks']!=len(rows) or
+        other['halo_order_sha256']!=signature or other['scaling_work_sha256']!=result['scaling_work_sha256']):
+        raise ValueError('同批编号、坐标、拓扑、邻接或工作量与完整对照不一致 '+source)
+    # Distinguish inherited quality statistics from direct measurement in all exports.
+    result['mesh_quality']=dict(audit,schema='halo_match_v1',scheduler=scheduler,
+                                reference_scheduler=source,integrity_profile='ordered_adjacency_v1')
 
 def inspect_pipeline(rows,metadata,scheduler,repeat):
     mode=PIPELINE_MODES.get(scheduler,0)
@@ -813,16 +869,29 @@ def compact_rank_phases(rows, result):
     metadata=rows[0]['metadata']
     if metadata.get('rank_phase_profile')!='all_ranks_v1' or result['repeat']<=0:return {}
     records=[]
+    fields=RANK_PHASE_FIELDS
+    phases=()
+    if 'halo_algorithm' in metadata:
+        phases=('vertex_exchange','volume_exchange_pack','volume_payload_exchange','volume_exchange_unpack',
+                'halo_decode','halo_bind','halo_neighbor_counts','volume_size_exchange')
+        fields+=('core_seconds','volume_send_items','volume_receive_items','ghost_points_added',
+                 'halo_candidates','halo_payload_bytes','halo_outside_points','halo_prefix_wait_seconds')
+        fields+=tuple(s+'_seconds' for s in phases)
     for r in sorted(rows,key=lambda r:r['rank']):
         values=dict(r['metrics'])
+        if phases:
+            values['halo_payload_bytes']=r['stages']['volume_payload_exchange']['send_bytes']
+            values.setdefault('halo_candidates',values['local_volume_elements_before_adjacency'])
+            for name in phases:
+                if name in r['stages']: values[name+'_seconds']=seconds(r,name)
         values['compute_seconds']=sum(seconds(r,s) for s in COMPUTE)
         values['volume_refine_seconds']=seconds(r,'volume_refine')
-        record=[r['rank'],values.get('coop_timeline_node')]+[values.get(k) for k in RANK_PHASE_FIELDS]
+        record=[r['rank'],values.get('coop_timeline_node')]+[values.get(k) for k in fields]
         if any(v is not None and (not isinstance(v,(int,float)) or not math.isfinite(v) or v<0) for v in record):
             raise ValueError('invalid all-rank phase metric')
         records.append(record)
     if [r[0] for r in records]!=list(range(result['ranks'])):raise ValueError('incomplete all-rank phase records')
-    return dict(schema='all_ranks_v1',columns=['rank','node',*RANK_PHASE_FIELDS],rows=records,
+    return dict(schema='all_ranks_v1',columns=['rank','node',*fields],rows=records,
                 identity={k:metadata.get(k,'unset') for k in
                           ('MESH_SOURCE_REVISION','MESH_INPUT_SHA256','MESH_BINARY_SHA256','MESH_KERNEL_SHA256')})
 
@@ -1703,6 +1772,8 @@ def inspect(path, sample_sink=None, timeline_sink=None, critical_sink=None, phas
             # 原通信没有执行稀疏面交换；不能要求它报告不存在阶段的时间戳。
             if label.startswith('face_') and metadata['algorithm'] not in ('sparse','combined'):
                 continue
+            if requested_scheduler in HALO_MODES and label in ('vertex_count','element_count','volume_size'):
+                continue  # One nonblocking prefix and neighbor-only counts replace these collectives.
             arrival=sync_values(arrival_name);complete=sync_values(complete_name)
             if any(c<a for a,c in zip(arrival,complete)):
                 raise ValueError('natural sync completion precedes arrival: '+label)
@@ -1832,8 +1903,10 @@ def inspect(path, sample_sink=None, timeline_sink=None, critical_sink=None, phas
             t.update({k[len('coop_timeline_'):]:v for k,v in r['metrics'].items() if k.startswith('coop_timeline_')})
             t.update({k[len('coop_'):]:v for k,v in r['metrics'].items() if k.startswith('coop_stage_')})
             timeline_sink.append(t)
-    if metadata.get("mesh_quality") is not None:
+    if metadata.get("mesh_quality")=="volume_audit_v1":
         result["mesh_quality"]=inspect_quality(rows,rows[0]["metadata"])
+    if 'halo_algorithm' in metadata or requested_scheduler in HALO_MODES:
+        inspect_halo(path,rows,result)
     if critical_sink is not None:
         critical_sink.extend(critical_rank_details(rows,result))
     if phase_sink is not None:phase_sink.update(compact_rank_phases(rows,result))
@@ -1922,6 +1995,9 @@ def write_overview(root, runs, summaries, errors):
 def node_comparison_control(threads, scheduler, selected):
     """Focused rule experiments retain their declared elastic control."""
     available={(int(t),s) for t,s in selected}
+    if scheduler=='node_engineered_halo': return 'node_engineered_pipeline'
+    if scheduler in HALO_MODES: return 'node_refine_overlap'
+    if scheduler=='node_refine_overlap' and (int(threads),'node_halo_stream') in available: return 'node_engineered'
     if scheduler=='node_engineered_pipeline': return 'node_engineered'
     if scheduler in PIPELINE_MODES: return 'node_rules_recovery_refine_hash'
     if scheduler in ('node_mapping_tasks','node_mapping_joint','node_mapping_capacity'):
@@ -2007,7 +2083,7 @@ def kernel_overview(root, ranks):
                         value=row.get(key+'_median')
                         report[-1][key]=float(value) if value not in (None,'') else None
                     for key,value in row.items():
-                        if key.startswith(('coop_','sync_','kernel_front_','kernel_rules_','search_policy_','search_remote_','search_subtree_','ordered_mapping_','pipeline_','refine_')) and key.endswith('_median'):
+                        if key.startswith(('coop_','sync_','kernel_front_','kernel_rules_','search_policy_','search_remote_','search_subtree_','ordered_mapping_','pipeline_','refine_','halo_')) and key.endswith('_median'):
                             report[-1][key[:-7]]=float(value) if value not in (None,'') else None
             except (OSError,ValueError,KeyError) as error:
                 issues.append(f"{folder}: {error}")

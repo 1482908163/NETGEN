@@ -10,9 +10,10 @@ import math
 from pathlib import Path
 from statistics import median
 
-PIPELINE_MODES={'node_refine_serial':1,'node_refine_tail':2,'node_refine_overlap':3,'node_engineered_pipeline':4,'node_refine_flat':5}
+PIPELINE_MODES={'node_refine_serial':1,'node_refine_tail':2,'node_refine_overlap':3,'node_engineered_pipeline':4,'node_refine_flat':5,
+                'node_halo_scan':3,'node_halo_project':3,'node_halo_stream':3,'node_engineered_halo':4}
 def kernel_route(name):
-    if name=='node_engineered_pipeline': return 'node_engineered_refine_hash'
+    if name in ('node_engineered_pipeline','node_engineered_halo'): return 'node_engineered_refine_hash'
     if name in PIPELINE_MODES: return 'node_rules_recovery_refine_hash'
     return name
 
@@ -20,6 +21,12 @@ REFERENCE = ('node_engineered', 'baseline')
 CONTRACT = 'fixed_recovery_v1'
 WORK = ('scaling_kernel_work_sha256', 'scaling_work_sha256')
 INCREMENTS = (
+    ('邻居交换和符号编号（仍全扫）', ('node_refine_overlap','sparse'), ('node_halo_scan','sparse')),
+    ('由父单元投影邻接候选', ('node_halo_scan','sparse'), ('node_halo_project','sparse')),
+    ('延后等待编号前缀', ('node_halo_project','sparse'), ('node_halo_stream','sparse')),
+    ('邻接算法相对原重叠版', ('node_refine_overlap','sparse'), ('node_halo_stream','sparse')),
+    ('固定四核上的邻接算法', ('node_engineered_pipeline','baseline'), ('node_engineered_halo','baseline')),
+    ('两端使用相同邻接算法', ('node_engineered_halo','baseline'), ('node_halo_stream','sparse')),
     ('仅替换完整边索引', ('node_rules_recovery_refine_hash','sparse'), ('node_refine_flat','sparse')),
     ('固定槽位批量写入', ('node_refine_flat','sparse'), ('node_refine_serial','sparse')),
     ('紧凑索引与批量写入', ('node_rules_recovery_refine_hash','sparse'), ('node_refine_serial','sparse')),
@@ -208,7 +215,7 @@ def read_arm(folder, scheduler, algorithm, ranks, threads, seed, repeats):
             q = r['mesh_quality']
             require(q['structural_pass'] and not q['issues'] and q['counts']['hard_errors'] == 0 and
                     q['counts']['checked'] == q['counts']['elements'] == r['volume_elements_sum'],
-                    '预热完整质量审计未通过')
+                    '预热质量或同批网格匹配未通过')
             require(q['scheduler'] == scheduler and q['algorithm'] == algorithm and
                     q['threads'] == threads and q['seed'] == seed and q['ranks'] == ranks, '预热身份不符')
             require(r['kernel_rules_verified_calls'] == r['kernel_rules_parallel_calls'], '预热规则重放不完整')
@@ -316,7 +323,9 @@ def engineering_report(root, ranks, selected):
         hash_candidate=('node_rules_recovery_refine_hash','sparse')
         mapping_study=any((s,'sparse') in available for s in
                           ('node_mapping_tasks','node_mapping_joint','node_mapping_capacity'))
-        pipeline_study=any(s in PIPELINE_MODES for s,a in available)
+        halo_study=any(s in ('node_engineered_halo','node_halo_scan','node_halo_project','node_halo_stream')
+                       for s,a in available)
+        pipeline_study=not halo_study and any(s in PIPELINE_MODES for s,a in available)
         if pipeline_study:
             for required in (hash_candidate,('node_engineered_pipeline','baseline'),
                              ('node_refine_flat','sparse'),('node_refine_serial','sparse'),
@@ -348,7 +357,7 @@ def engineering_report(root, ranks, selected):
     lines = ['统一工程基准：原通信＋原规则搜索＋固定核修复/恢复并行（fixed_recovery_v1）。',
              '正值为降时；百分比、节省秒数和加速比分别按正式轮配对后取中位数。',
              '候选保留原有开关，用于重评历史组合；旧方案未含恢复并行时，退化不等于其单个组件无效。',
-             '预热质量/网格与全部轮次工作量核对通过才发布收益；正式轮不重复完整几何审计。']
+             '预热核对网格及质量来源，全部轮次核对工作量后才发布收益。正式轮不重复完整几何审计。']
     if not rows:
         issues.append('没有工程基准比较，检查计划和必需对照是否缺失')
     for row in rows:
@@ -366,6 +375,12 @@ def engineering_report(root, ranks, selected):
             parents=sum(r['pipeline_parents'] for r in timed)
             helped=sum(r['pipeline_parallel_parents'] for r in timed)
             overlap=sum(r['pipeline_overlap_passes'] for r in timed)
+            if records[0].get('halo_algorithm'):
+                source=records[0]['mesh_quality'].get('reference_scheduler','本组完整审计')
+                lines.append(f"{scheduler}（t{threads}，种子{seed}）质量来源 {source}，"
+                             f"候选占比 {100*median(r['halo_candidate_fraction'] for r in timed):.2f}%，"
+                             f"全局体单元载荷 {median(r['halo_payload_bytes'] for r in timed)/1e6:.2f} MB，"
+                             f"最后到达顶点编号至核心结束 {median(r['halo_post_arrival_seconds'] for r in timed):.3f} 秒。")
             lines.append(f"{scheduler}（t{threads}，种子{seed}）正式轮累计辅助写入 {helped}/{parents} 个父单元，"
                          f"其余进程内核仍在运行时启动 {overlap} 次。")
             if not helped and PIPELINE_MODES[scheduler]!=1:

@@ -19,9 +19,10 @@ void BarycMidPoint(Barycentric p1, Barycentric p2, Barycentric &res);
 Barycentric InitBarycv(int v, int maxbarycoord);
 namespace mesh_refine { class EdgeIndex; }
 namespace mesh_node { class NodeResources; }
-void Refineforvol(void *submesh, int belongNumberPartition, std::list<xdFace> &newfaces, std::map< Barycentric, int, CompBarycentric > &baryc2locvrtxmap, std::map < IntPair, int, IntPairCompare> &edgemap, int edge_cache_mode = 0, mesh_refine::EdgeIndex *edge_index = nullptr, int pipeline = 0, mesh_node::NodeResources *resources = nullptr);
+namespace mesh_halo { struct Projection; class Plan; }
+void Refineforvol(void *submesh, int belongNumberPartition, std::list<xdFace> &newfaces, std::map< Barycentric, int, CompBarycentric > &baryc2locvrtxmap, std::map < IntPair, int, IntPairCompare> &edgemap, int edge_cache_mode = 0, mesh_refine::EdgeIndex *edge_index = nullptr, int pipeline = 0, mesh_node::NodeResources *resources = nullptr, mesh_halo::Projection *projection = nullptr);
 void computeadj(int mypid, std::map< int, xdMeshFaceInfo > &facemap, std::map<int, int > &g2lvrtxmap, std::map< Barycvrtx, std::list<int>, CompBarycvrtx > &barycvrtx2adjprocsmap);
-GlobalId* com_barycoords(void *submesh,MPI_Comm comm,std::map< Barycvrtx, std::list<int>, CompBarycvrtx > &barycvrtx2adjprocsmap,std::map< Barycentric, int, CompBarycentric > &baryc2locvrtxmap,std::map< int, std::list<int>> &adjbarycs,	int numprocs, GlobalId *newgVEid,int mypid);
+GlobalId* com_barycoords(void *submesh,MPI_Comm comm,std::map< Barycvrtx, std::list<int>, CompBarycvrtx > &barycvrtx2adjprocsmap,std::map< Barycentric, int, CompBarycentric > &baryc2locvrtxmap,std::map< int, std::list<int>> &adjbarycs,	int numprocs, GlobalId *newgVEid,int mypid, mesh_halo::Plan *halo = nullptr);
 GlobalId* com_baryVolumeElements(void *submesh, MPI_Comm comm, std::map< Barycvrtx, std::list<int>, CompBarycvrtx > &barycvrtx2adjprocsmap, std::map< Barycentric, int, CompBarycentric > &baryc2locvrtxmap, std::map< int, std::list<int>> &adjbarycs, GlobalId *oldgid, GlobalId *VEgid, std::list<VEindex> &VEindexs, int numprocs, int mypid);
 // GlobalId* com_baryVolumeElements(void *submesh, MPI_Comm comm, std::map< Barycvrtx, std::list<int>, CompBarycvrtx > &barycvrtx2adjprocsmap, std::map< Barycentric, int, CompBarycentric > &baryc2locvrtxmap, std::map< int, std::list<int>> &adjbarycs, GlobalId *oldgid, GlobalId *VEgid,  int numprocs, int mypid);
 void Record_LWR_count(double LWR, GlobalCount * count);
