@@ -495,7 +495,8 @@ int main(int argc, char **argv) {
     profiler.add_metadata("kernel_threads",std::to_string(research.kernel_threads));
     profiler.add_metadata("kernel_scheduler",research.kernel_threads>0?requested_scheduler:"legacy");
     profiler.add_metadata("ordered_mapping_mode",std::to_string(mapping_mode));
-    profiler.add_metadata("ordered_mapping_policy",mapping_mode==3?"capacity_control_v1":mapping_mode==2?"call_boundary_joint_v1":mapping_mode==1?"bounded_validation_v1":"off");
+    profiler.add_metadata("ordered_mapping_policy",mapping_mode==3?"capacity_control_v1":mapping_mode==2?"window_joint_v2":mapping_mode==1?"selective_validation_v2":"off");
+    profiler.add_metadata("mapping_schedule_schema","rule_tail_v2");
     profiler.add_metadata("engineering_baseline_contract",hash_engineered?"fixed_recovery_refine_hash_v1":refine_engineered?"fixed_recovery_refine_v1":engineered?"fixed_recovery_v1":"off");
     if(research.mesh_tasks==0) {
         profiler.add_metadata("volume_refine_profile","bounded_edge_cache_v1");
@@ -987,6 +988,12 @@ int main(int argc, char **argv) {
                     "plan_decisions","resource_changes","predicted_gain_seconds","cold_decisions",
                     "queue_seconds","restart_seconds","peak_threads","peak_batch"};
                 for(int k=0;k<20;++k) profiler.set_metric(std::string("ordered_mapping_")+mapping_names[k],mapping[k]);
+                double schedule_stats[10]={};
+                nglib::Ng_GetVolumeMappingScheduleStats(schedule_stats);
+                const char *schedule_names[]={"eligible_calls","sampled_calls","reordered_calls","no_capacity","cost_rejections",
+                    "reservation_misses","geometry_copies","assisted_tasks","dispatch_gap_seconds","split_probes"};
+                for(int k=0;k<10;++k)
+                    profiler.set_metric(std::string("ordered_mapping_")+schedule_names[k],schedule_stats[k]);
                 double quiet[8]={};nglib::Ng_GetVolumeQuietRuleStats(quiet);
                 const char *quiet_names[]={"high_calls","high_seconds","eligible_calls","parallel_calls",
                     "parallel_seconds","verified","mismatches","serial_calls"};

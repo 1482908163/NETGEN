@@ -201,6 +201,8 @@ GenerateMesh (Mesh & mesh, const MeshingParameters & mp)
   std::unique_ptr<ngcore::RegionTaskManager> rule_team;
   double mapping_restart_seconds=0;
   ordered_mapping_mode=mp.volume_ordered_mapping;
+  unsigned mapping_tick=0;
+  if(ordered_mapping_mode==1 || ordered_mapping_mode==2) mapping_history.clear();
   shared_rule_preparation=mp.volume_shared_rule_preparation;
   quiet_rule_parallelism=mp.volume_quiet_rule_parallelism;
   int rule_mode=mp.volume_rule_search<0?-1:0;
@@ -629,20 +631,32 @@ GenerateMesh (Mesh & mesh, const MeshingParameters & mp)
 
           {
             FrontTimer time(front_values,3);
-            // First implementation adjusts resources only between completed
-            // rule calls. In-call suspend/resume is deliberately not emulated
-            // by restarting a search or adding unleased worker threads.
+            // Only reserve at completed calls. The capacity control polls
+            // every time as before. The joint route amortizes the node lock.
             if(ordered_mapping_mode>=2 && rule_team && mp.volume_resources &&
-               mp.volume_resources->mapping_capacity && mp.volume_resources->mapping_reserve) {
+               mp.volume_resources->mapping_capacity && mp.volume_resources->mapping_reserve &&
+               (ordered_mapping_mode==3 || (++mapping_tick%32)==0)) {
               const auto *resources=mp.volume_resources;
-              int capacity=resources->mapping_capacity(resources->context);
-              auto it=mapping_history.find(MappingBucket(stat.qualclass,plainpoints.Size(),locfaces.Size()));
+              const int current=rule_lease->threads;
+              const int capacity=resources->mapping_capacity(resources->context);
               if(front_stats) front_stats->AddMapping(12,1);
-              if(ordered_mapping_mode==3 || (it!=mapping_history.end() && it->second.samples>=3)) {
-                auto plan=ordered_mapping_mode==3?MappingPlan{capacity,1,2,0}:
-                  it->second.Choose(rule_lease->threads,capacity,mapping_restart_seconds);
-                mapping_batch=plan.batch;mapping_window=plan.window;
-                if(plan.threads>rule_lease->threads && resources->mapping_reserve(resources->context,plan.threads)) {
+              if(capacity<=current) {
+                if(front_stats) front_stats->AddMapping(23,1);
+              } else {
+                MappingPlan plan{capacity,0};
+                bool cold=false;
+                if(ordered_mapping_mode==2) {
+                  auto it=mapping_history.find(MappingBucket(stat.qualclass,plainpoints.Size(),locfaces.Size()));
+                  cold=it==mapping_history.end() || it->second.samples<3 || it->second.threads!=current;
+                  if(!cold) plan=it->second.Choose(current,capacity,mapping_restart_seconds,adfront->GetNF());
+                }
+                if(cold) {
+                  if(front_stats) front_stats->AddMapping(15,1);
+                } else if(plan.threads<=current) {
+                  if(front_stats) front_stats->AddMapping(24,1);
+                } else if(!resources->mapping_reserve(resources->context,plan.threads)) {
+                  if(front_stats) front_stats->AddMapping(25,1);
+                } else {
                   auto started=std::chrono::steady_clock::now();
                   rule_team.reset();rule_lease.reset();
                   rule_lease.reset(new VolumeResourceScope(resources,0,mesh.GetNP(),mp.nthreads,plan.threads));
@@ -651,7 +665,7 @@ GenerateMesh (Mesh & mesh, const MeshingParameters & mp)
                   if(front_stats) {front_stats->AddMapping(13,1);front_stats->AddMapping(14,plan.gain);
                     front_stats->AddMapping(17,mapping_restart_seconds);}
                 }
-              } else if(front_stats) front_stats->AddMapping(15,1);
+              }
             }
 	    found = ApplyRulesTasks (plainpoints, allowpoint,
 			        locfaces, locfacesplit, connectedpairs,

@@ -71,3 +71,6 @@ strong_scaling_results/**/*.dmp
 strong_scaling_results/**/.compress-*
 mesh_occ_mpi/CMakeLists.txt.gklib-path.bak
 merge_mesh/CMakeLists.txt.gklib-path.bak
+
+# 账户迁移时生成的脚本副本，原脚本可由提交历史恢复。
+*.sh.migration-*.bak

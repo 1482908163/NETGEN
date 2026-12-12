@@ -118,7 +118,7 @@ namespace netgen
 
   // Per-call diagnostics; domain workers may contribute concurrently.
   struct VolumeKernelStats {
-    static constexpr int mapping_count = 20;
+    static constexpr int mapping_count = 30; // 20 legacy fields + 10 scheduling diagnostics
     std::atomic<double> mapping_values[mapping_count];
     static constexpr int count = 12;
     static constexpr int front_count = 20;

@@ -17,7 +17,7 @@ export STRONG_SCALING_DIR="${SCRIPT_DIR}"
 
 # ============================================================================
 # 统一实验配置区：通常只需修改 EXPERIMENT_PRESET，然后直接运行本脚本。
-#   ordered_mapping: 映射验证与调用边界联合调度预检；64节点、五路线、20次
+#   ordered_mapping: 按规则耗时调度、选择性验证和借核；64/128/256节点、五路线、60次
 #   refine_edge_index_recheck: 仅补64节点完整索引对照，20次；本次默认排除cn8672
 #   refine_edge_index: 完整散列边索引，缓存对照及同等工程基准，64/128/256节点，共60次
 #   refine_edge_cache: 细化边缓存，工程与高容错各自开关对照，64/128/256节点，共48次
@@ -52,10 +52,11 @@ export STRONG_SCALING_DIR="${SCRIPT_DIR}"
 requested_preset="${EXPERIMENT_PRESET:-engineering_baseline}"
 EXPERIMENT_PRESET="${requested_preset}"
 if [[ "${EXPERIMENT_PRESET}" == ordered_mapping ]]; then
-    printf '映射研究入口：%s；配置版本 ordered_mapping_v1（映射预检第1版）。\n' "${invoked_script_dir}/$(basename "${BASH_SOURCE[0]}")"
+    printf '映射研究入口：%s；配置版本 ordered_mapping_v2（重规则优先、选择性拆分和窗口借核）。\n' "${invoked_script_dir}/$(basename "${BASH_SOURCE[0]}")"
     export ENGINEERING_BASELINE_REQUIRED=1 ORDERED_MAPPING_EXPERIMENT=1
     export EXPERIMENT_STAGE=kernel
-    export PROCESS_COUNTS="${PROCESS_COUNTS:-256}"
+    export PROCESS_COUNTS="${PROCESS_COUNTS:-256 512 1024}"
+    export RUN_ROOT="${RUN_ROOT:-$(cd "${SCRIPT_DIR}/.." && pwd)/strong_scaling_results/ordered_mapping_$(date +%Y%m%d-%H%M%S)}"
     export KERNEL_SCHEDULERS="${KERNEL_SCHEDULERS:-node_engineered node_rules_recovery_refine_hash node_mapping_capacity node_mapping_tasks node_mapping_joint}"
     for required in node_engineered node_rules_recovery_refine_hash node_mapping_capacity node_mapping_tasks node_mapping_joint; do
         [[ " ${KERNEL_SCHEDULERS} " == *" ${required} "* ]] || { echo "映射研究预检缺少路线：${required}" >&2; exit 2; }
@@ -443,22 +444,22 @@ if [[ "${BALANCE_METHOD}" == task_queue ]]; then
 fi
 export PARTITION_VARIANT PLACEMENT_ROTATION BALANCE_METHOD TASK_COUNT TASK_CUT_GROWTH
 
-# Reject an older build before reserving 64 nodes. Repeat on batch entry so
+# Reject an older build before reserving nodes. Repeat on batch entry so
 # a replaced build between submission and execution is checked as well.
 if [[ "${ORDERED_MAPPING_EXPERIMENT:-0}" == 1 && "${EXPERIMENT_STAGE}" == kernel ]]; then
     experiment_root="$(cd "${SCRIPT_DIR}/.." && pwd)"
     export BINARY="${BINARY:-${experiment_root}/build/mesh_occ_mpi/mesh_occ_mpi}"
     export NETGEN_INSTALL_LIB="${NETGEN_INSTALL_LIB:-${experiment_root}/../install/lib}"
     mapping_lib="${NETGEN_INSTALL_LIB}/libnglib.so"
-    for mapping_route in node_mapping_capacity node_mapping_tasks node_mapping_joint; do
+    for mapping_route in node_mapping_capacity node_mapping_tasks node_mapping_joint window_joint_v2 selective_validation_v2; do
         if [[ ! -x "${BINARY}" ]] || ! LC_ALL=C grep -aFq -- "${mapping_route}" "${BINARY}"; then
             printf '[映射预检] 可执行文件缺失或不包含策略 %s：%s\n' "${mapping_route}" "${BINARY}" >&2
             printf '请先同步映射研究分支的完整源码，再用原 build_project.sh 编译，或检查 BINARY 是否指向旧文件。\n' >&2
             exit 2
         fi
     done
-    if [[ ! -r "${mapping_lib}" ]] || ! LC_ALL=C grep -aFq -- Ng_SetVolumeOrderedMapping "${mapping_lib}"; then
-        printf '[映射预检] 内核库缺失或缺少映射接口：%s\n' "${mapping_lib}" >&2
+    if [[ ! -r "${mapping_lib}" ]] || ! LC_ALL=C grep -aFq -- Ng_GetVolumeMappingScheduleStats "${mapping_lib}"; then
+        printf '[映射预检] 内核库缺失或缺少第二版调度统计接口：%s\n' "${mapping_lib}" >&2
         printf '请用原 build_project.sh 安装研究分支内核，或检查 NETGEN_INSTALL_LIB 是否指向旧目录。\n' >&2
         exit 2
     fi

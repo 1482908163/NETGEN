@@ -2,8 +2,10 @@
 // Enumeration and SetFreeZoneTransformation stay on the canonical rule.
 // This helper only uses a worker-private rule and candidate workspace.
 static void EvaluateOrderedMapping(vnetrule *rule,MappingCandidate &out,
-    const NgArrayMem<Box3d,100> &face_boxes,int tolerance,bool initial_ok) {
-  auto &lpoints=out.points;auto &lfaces=out.faces;
+    const NgArrayMem<Box3d,100> &face_boxes,int tolerance,bool initial_ok,
+    const Array<Point3d,PointIndex> &lpoints,const Array<MiniElement2d> &lfaces) {
+  // These are the immutable inputs of the enclosing parallel region. Failed
+  // free-zone checks never need private copies of the front geometry.
   auto &pused=out.used;auto &fused=out.fused;auto &pmap=out.pmap;
   auto &fmapi=out.fmapi;
   const auto &newu=out.newu;
@@ -230,7 +232,10 @@ if (!rule->ConvexFreeZone())
 		      
 		      if (ok)
 			{
-			  out.evaluated=true;
+                          out.points=lpoints;out.faces=lfaces;
+                          auto &lpoints=out.points;
+                          auto &lfaces=out.faces;
+                          out.evaluated=true;
                           err = 0;
 			  for (int i = 1; i <= rule->GetNOldP(); i++)
 			    {

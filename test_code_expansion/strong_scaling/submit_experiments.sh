@@ -48,7 +48,8 @@ if os.environ.get('REFINEMENT_INDEX_ABLATION')=='1':
     plan.update(refinement_index_ablation=True,matched_baseline='node_engineered_refine_hash/baseline',
                 matched_baseline_contract='fixed_recovery_refine_hash_v1')
 if os.environ.get('ORDERED_MAPPING_EXPERIMENT')=='1':
-    plan.update(ordered_mapping_study='call_boundary_prototype_v1',
+    plan.update(ordered_mapping_study='rule_tail_v2',
+                source_revision=os.environ.get('MESH_SOURCE_REVISION','manual'),
                 research_reference='node_rules_recovery_refine_hash/sparse',
                 frozen_source='5e4dd6115f5b825cffc5b52742d1b074e6aa58ad')
 path=root/'engineering_baseline_plan.json'

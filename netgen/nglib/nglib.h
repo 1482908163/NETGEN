@@ -522,6 +522,7 @@ NGLIB_API void Ng_GetVolumeGenerationStats(double * values); // 19 doubles
 NGLIB_API Ng_Result Ng_SetVolumeOrderedMapping(int mode);
 NGLIB_API void Ng_SetVolumeMappingResources(int (*capacity)(void *),int (*reserve)(void *,int));
 NGLIB_API void Ng_GetVolumeOrderedMappingStats(double *values); // 20 doubles
+NGLIB_API void Ng_GetVolumeMappingScheduleStats(double *values); // 10 doubles
 // Opt-in local high-tolerance parallelism only with a disabled no-buffer sink.
 NGLIB_API Ng_Result Ng_SetVolumeQuietRuleParallelism(int enabled);
 // high calls/seconds, eligible calls, parallel calls/seconds, verified, mismatches,

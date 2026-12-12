@@ -169,6 +169,8 @@ struct RuleSearchPreparation {
 // are exclusively owned until the team joins. Front and rotation order stay serial.
 struct RuleSearchQueue {
   OrderedMappingPool *mapping_pool=nullptr;
+  const Array<Point3d,PointIndex> *front_points=nullptr;
+  const Array<MiniElement2d> *front_faces=nullptr;
   bool discard_trace=false; // Only a verified no-buffer sink may discard text.
   const RuleSearchPreparation *prepared=nullptr; // valid until the team joins
   std::atomic<int> next{0};
@@ -533,18 +535,35 @@ int Meshing3::ApplyRulesTasks(Array<Point3d,PointIndex> & p, Array<int,PointInde
 #ifdef TEST_JS
   mapping_enabled=false;
 #endif
-  std::unique_ptr<OrderedMappingPool> mapping_pool;
+  MappingCostHistory *history=nullptr;
+  bool probe=false, open_pool=false;
   if(mapping_enabled) {
+    history=&mapping_history[MappingBucket(tol,p.Size(),f.Size())];
+    history->Start(workers,int(rules.Size()));
+    queue.measure=history->Sample();
+    if(history->samples>=3) {
+      queue.order=history->order;
+      if(stats && !std::is_sorted(queue.order.begin(),queue.order.end())) stats->AddMapping(22,1);
+      if(!queue.measure) open_pool=history->Split(probe);
+    }
+    if(stats) {
+      stats->AddMapping(20,1);
+      if(queue.measure) stats->AddMapping(21,1);
+      if(probe) stats->AddMapping(29,1);
+    }
+  }
+  std::unique_ptr<OrderedMappingPool> mapping_pool;
+  if(open_pool) {
     while(int(subtree_workers.size())<workers)
       subtree_workers.emplace_back(new Meshing3(static_cast<const char **>(nullptr)));
     mapping_pool.reset(new OrderedMappingPool(workers,workers*mapping_window,mapping_batch,64u*1024u*1024u,stats));
+    mapping_pool->split_rule=history->heavy;
     queue.mapping_pool=mapping_pool.get();
+    queue.front_points=&p;queue.front_faces=&f;
     if(stats) stats->AddMapping(0,1);
   }
   std::vector<std::exception_ptr> mapping_errors(mapping_pool?workers:0);
   std::vector<double> mapping_state(mapping_pool?workers:0,0);
-  double mapping_before[20]={};
-  if(mapping_pool && stats) for(int k=0;k<20;++k) mapping_before[k]=stats->mapping_values[k].load();
   stamp=RuleClock::now();
   auto execute=[&](size_t i) {
     if(mapping_pool) ++mapping_pool->started;
@@ -560,13 +579,11 @@ int Meshing3::ApplyRulesTasks(Array<Point3d,PointIndex> & p, Array<int,PointInde
     if(mapping_pool) {
       mapping_state[i]=std::max(0.0,r.seconds-mapping_pool->validation[i]-mapping_pool->waiting[i]);
       if(stats) stats->AddMapping(7,mapping_state[i]);
-      ++mapping_pool->helpers;mapping_pool->ProducerDone();
+      mapping_pool->ProducerDone();
       // A NUMA task partition may assign more callbacks than local threads.
       // Never occupy a finished callback waiting for one not yet dispatched.
-      while(mapping_pool->started.load(std::memory_order_acquire)==workers &&
-            mapping_pool->producers.load(std::memory_order_acquire)>0)
-        if(!mapping_pool->Help(int(i))) mapping_pool->Wait(int(i));
-      --mapping_pool->helpers;
+      if(mapping_pool->started.load(std::memory_order_acquire)==workers)
+        mapping_pool->Assist(int(i),std::min(0.00025,history->cost[history->heavy]));
     }
   };
   // No barrier between whole rules and subtrees: each worker searches its
@@ -600,16 +617,28 @@ int Meshing3::ApplyRulesTasks(Array<Point3d,PointIndex> & p, Array<int,PointInde
   };
   if(workers==1) unified(0);else ngcore::ParallelFor(size_t(workers),unified,workers);
   for(auto &error:mapping_errors) if(error) std::rethrow_exception(error);
-  if(mapping_pool && stats) {
-    double now[20];for(int k=0;k<20;++k) now[k]=stats->mapping_values[k].load()-mapping_before[k];
-    double state=*std::max_element(mapping_state.begin(),mapping_state.end());
-    stats->MaxMapping(10,state);
-    // Measured longest indivisible verification, never the mean task cost.
-    double validation=now[3]+now[8];
-    double largest=*std::max_element(mapping_pool->largest.begin(),mapping_pool->largest.end());
-    mapping_history[MappingBucket(tol,p.Size(),f.Size())].Observe(workers,
-      RuleElapsed(branches),state,now[7]+validation,largest,now[16]);
-    stats->MaxMapping(18,workers);stats->MaxMapping(19,mapping_batch);
+  if(history) {
+    const double dispatch=RuleElapsed(branches);
+    const double wall=RuleElapsed(begin);
+    double longest_worker=0;
+    for(auto &r:results) longest_worker=std::max(longest_worker,r->seconds);
+    const double gap=std::max(0.0,dispatch-longest_worker);
+    if(stats) {
+      stats->AddMapping(28,gap);
+      stats->MaxMapping(18,workers);
+    }
+    if(queue.measure) history->Learn(queue.seconds,wall,gap,copy_seconds);
+    if(mapping_pool) {
+      const auto &pool=*mapping_pool;
+      int helped=std::accumulate(pool.assisted.begin(),pool.assisted.end(),0);
+      double work=std::accumulate(pool.verified_work.begin(),pool.verified_work.end(),0.0);
+      history->Feedback(wall,pool.published,pool.snapshot,work,helped);
+      if(stats) {
+        stats->MaxMapping(10,*std::max_element(mapping_state.begin(),mapping_state.end()));
+        stats->AddMapping(27,helped);
+        stats->MaxMapping(19,mapping_batch);
+      }
+    }
   }
   if(split_rule>=0) {
     double elapsed=RuleElapsed(branches);
@@ -988,7 +1017,7 @@ int Meshing3 :: ApplyRulesImpl
 	rule_out << "Rule " << rim+1 << " = " << rule->Name() << endl;
       
       std::unique_ptr<OrderedMappingLane> mapping_lane;
-      if(queue && queue->mapping_pool)
+      if(queue && queue->mapping_pool && rim==queue->mapping_pool->split_rule)
         mapping_lane.reset(new OrderedMappingLane(*queue->mapping_pool,mapping_worker));
       pmap.SetSize (rule->GetNP());
       fmapi.SetSize (rule->GetNF());
@@ -1406,7 +1435,6 @@ int Meshing3 :: ApplyRulesImpl
                           const auto copying=RuleClock::now();
                           try {
                             auto candidate=std::make_shared<MappingCandidate>();
-                            candidate->points=lpoints;candidate->faces=lfaces;
                             candidate->used=pused;candidate->fused=fused;
                             candidate->pmap=pmap;candidate->fmapi=fmapi;
                             // Netgen's Vector assignment does not make an owning snapshot.
@@ -1418,7 +1446,8 @@ int Meshing3 :: ApplyRulesImpl
                             job->run=[&,candidate,rim,initial_ok](int worker) {
                               const auto started=RuleClock::now();
                               EvaluateOrderedMapping(subtree_workers[worker]->rules[rim].get(),
-                                *candidate,face_boxes,tolerance,initial_ok);
+                                *candidate,face_boxes,tolerance,initial_ok,*queue->front_points,*queue->front_faces);
+                              if(pool.stats && candidate->evaluated) pool.stats->AddMapping(26,1);
                               if(pool.stats) pool.stats->AddMapping(3,RuleElapsed(started));
                             };
                             const int oldnp=lpoints.Size(),oldnf=lfaces.Size();
@@ -1447,7 +1476,9 @@ int Meshing3 :: ApplyRulesImpl
                             };
                             mapping_lane->Push(job);
                           } catch(...) {pool.Release(bytes);throw;}
-                          if(pool.stats) {pool.stats->AddMapping(1,1);pool.stats->AddMapping(2,RuleElapsed(copying));}
+                          const double snapshot_seconds=RuleElapsed(copying);
+                          ++pool.published;pool.snapshot+=snapshot_seconds;
+                          if(pool.stats) {pool.stats->AddMapping(1,1);pool.stats->AddMapping(2,snapshot_seconds);}
                           if(mapping_lane->Size()>=size_t(mapping_window)) mapping_lane->Drain(false);
                           npok=rule->GetNOldP();incnpok=0;
                           continue;
@@ -1460,7 +1491,6 @@ int Meshing3 :: ApplyRulesImpl
                         OrderedMappingPool *pool;int worker;RuleClock::time_point start;
                         ~InlineValidationTime() {if(pool) {
                           double seconds=RuleElapsed(start);pool->validation[worker]+=seconds;
-                          pool->largest[worker]=std::max(pool->largest[worker],seconds);
                           if(pool->stats) pool->stats->AddMapping(8,seconds);
                         }}
                       } inline_time{mapping_lane?queue->mapping_pool:nullptr,mapping_worker,

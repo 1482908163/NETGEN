@@ -701,15 +701,24 @@ ORDERED_MAPPING_METRICS=tuple('ordered_mapping_'+k for k in (
     'verified','max_state_chain_seconds','mismatches','plan_decisions','resource_changes',
     'predicted_gain_seconds','cold_decisions','queue_seconds','restart_seconds','peak_threads','peak_batch'))
 
+MAPPING_SCHEDULE_METRICS=tuple('ordered_mapping_'+k for k in (
+    'eligible_calls','sampled_calls','reordered_calls','no_capacity','cost_rejections',
+    'reservation_misses','geometry_copies','assisted_tasks','dispatch_gap_seconds','split_probes'))
+
 def inspect_ordered_mapping(rows, metadata, scheduler, repeat):
     expected={'node_mapping_tasks':('1','bounded_validation_v1'),
               'node_mapping_joint':('2','call_boundary_joint_v1'),
               'node_mapping_capacity':('3','capacity_control_v1')}.get(scheduler,('0','off'))
+    v2=metadata.get('mapping_schedule_schema')=='rule_tail_v2'
+    if v2:
+        expected={'node_mapping_tasks':('1','selective_validation_v2'),
+                  'node_mapping_joint':('2','window_joint_v2')}.get(scheduler,expected)
     if expected[0]=='0' and 'ordered_mapping_mode' not in metadata:return {}
     if (metadata.get('ordered_mapping_mode'),metadata.get('ordered_mapping_policy'))!=expected:
         raise ValueError('映射任务模式或调度身份不符')
     result={'ordered_mapping_mode':expected[0],'ordered_mapping_policy':expected[1]}
-    for key in ORDERED_MAPPING_METRICS:
+    if v2: result['mapping_schedule_schema']='rule_tail_v2'
+    for key in ORDERED_MAPPING_METRICS + (MAPPING_SCHEDULE_METRICS if v2 else ()):
         values=[row.get('metrics',{}).get(key) for row in rows]
         if any(not isinstance(v,(int,float)) or not math.isfinite(v) or v<0 or
                (not key.endswith('_seconds') and v!=int(v)) for v in values):
@@ -717,6 +726,15 @@ def inspect_ordered_mapping(rows, metadata, scheduler, repeat):
         result[key]=max(values) if key.endswith('_seconds') or '_peak_' in key else sum(values)
     for row in rows:
         m=row['metrics'];v=lambda k:m['ordered_mapping_'+k]
+        if v2:
+            if v('plan_decisions') != sum(v(k) for k in (
+                    'no_capacity','cold_decisions','cost_rejections','reservation_misses','resource_changes')):
+                raise ValueError('规则扩容决策与各类结果不闭合')
+            if (v('sampled_calls')+v('calls')>v('eligible_calls') or
+                v('eligible_calls')>m['kernel_rules_parallel_calls'] or
+                v('split_probes')>v('calls') or v('reordered_calls')>v('eligible_calls') or
+                max(v('geometry_copies'),v('assisted_tasks'))>v('tasks')):
+                raise ValueError('规则采样、任务协助或几何复制计数不符')
         if v('mismatches') or v('verified')!=(v('calls') if repeat<=0 else 0):
             raise ValueError('映射验证原序重放失败或覆盖不完整')
         if expected[0] in ('0','3') and (v('calls') or v('tasks')):
@@ -740,7 +758,8 @@ RANK_PHASE_FIELDS=tuple(dict.fromkeys((
     'volume_kernel_input_surface_elements','local_volume_elements_before_adjacency',
     'kernel_front_iterations','kernel_front_rotations','kernel_rules_calls','kernel_rules_parallel_calls',
     'kernel_rules_face_trials','kernel_rules_point_trials','kernel_rules_mappings',
-    'kernel_rules_copy_seconds','kernel_rules_dispatch_seconds','kernel_rules_wall_seconds')+
+    'kernel_rules_copy_seconds','kernel_rules_dispatch_seconds','kernel_rules_wall_seconds',
+    'kernel_rules_worker_max_sum_seconds')+MAPPING_SCHEDULE_METRICS+
     GENERATION_METRICS+GROUP_METRICS+TOPOLOGY_METRICS+SHARED_RULE_METRICS+QUIET_RULE_METRICS+SMOOTHING_METRICS+REFINE_METRICS+REFINE_INDEX_METRICS+ORDERED_MAPPING_METRICS))
 
 def compact_rank_phases(rows, result):
@@ -806,8 +825,8 @@ CRITICAL_SUMMARY_METRICS = ('compute_seconds','kernel_generation_seconds','kerne
     'front_candidate_rate','front_retry_rate','front_instrumented_seconds',
     'front_unattributed_seconds','front_profile_coverage',
     'coop_borrowed_core_seconds','first_loan_fraction') + GENERATION_METRICS + OPERATION_V5_METRICS
-CRITICAL_METRICS += ORDERED_MAPPING_METRICS + GENERATION_METRICS + OPERATION_V5_METRICS + GROUP_METRICS + TOPOLOGY_METRICS + SHARED_RULE_METRICS + QUIET_RULE_METRICS + SMOOTHING_METRICS + REFINE_METRICS + REFINE_INDEX_METRICS
-CRITICAL_SUMMARY_METRICS += ORDERED_MAPPING_METRICS + GROUP_METRICS + TOPOLOGY_METRICS + SHARED_RULE_METRICS + QUIET_RULE_METRICS + SMOOTHING_METRICS + REFINE_METRICS + REFINE_INDEX_METRICS
+CRITICAL_METRICS += MAPPING_SCHEDULE_METRICS + ORDERED_MAPPING_METRICS + GENERATION_METRICS + OPERATION_V5_METRICS + GROUP_METRICS + TOPOLOGY_METRICS + SHARED_RULE_METRICS + QUIET_RULE_METRICS + SMOOTHING_METRICS + REFINE_METRICS + REFINE_INDEX_METRICS
+CRITICAL_SUMMARY_METRICS += MAPPING_SCHEDULE_METRICS + ORDERED_MAPPING_METRICS + GROUP_METRICS + TOPOLOGY_METRICS + SHARED_RULE_METRICS + QUIET_RULE_METRICS + SMOOTHING_METRICS + REFINE_METRICS + REFINE_INDEX_METRICS
 
 def critical_rank_details(rows, result):
     """Retain phase maxima and the slowest-compute rank's node, never all mesh data."""
@@ -963,6 +982,12 @@ def critical_overview(root,ranks,selected):
             f"前沿={compact(r['kernel_front_seconds_median'])}s；域内修复={compact(r['kernel_domain_repair_seconds_median'])}s；"
             f"外层修复={compact(r['kernel_repair_seconds_median'])}s；优化={compact(r['kernel_optimization_seconds_median'])}s；"
             f"借核={r['borrowed_repeats']}/{r['measured_repeats']} 次运行。")
+        if r.get('ordered_mapping_eligible_calls_median'):
+            def om(key):
+                return compact(r.get('ordered_mapping_'+key+'_median'),3 if key.endswith('_seconds') else 0)
+            lines.append(f"  关键进程各项中位数，规则重排 {om('reordered_calls')} 次，"
+                         f"拆分 {om('calls')} 次，派发 {om('tasks')} 个，其中其他线程执行 {om('assisted_tasks')} 个，"
+                         f"几何复制 {om('geometry_copies')} 次，派发区间与最长线程计时差 {om('dispatch_gap_seconds')} 秒。")
         if r.get('kernel_gen_recovery_seconds_median') is not None:
             lines.append('  生成内部修复：'+ '；'.join(name+'='+compact(r.get('kernel_gen_'+key+'_median'))
                 for name,key in [('总秒数','recovery_seconds'),('拓扑维护秒数','recovery_topology_seconds'),

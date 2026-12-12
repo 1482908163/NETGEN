@@ -305,6 +305,9 @@ def engineering_report(root, ranks, selected):
             pairs.extend(detail)
         for name, old, new in INCREMENTS:
             if old in available and new in available:
+                if arms.get((threads,seed,*new),{}).get(0,{}).get('mapping_schedule_schema')=='rule_tail_v2':
+                    name={'映射验证任务增量':'重规则优先与选择性拆分增量',
+                          '调用边界联合调度增量':'窗口借核增量'}.get(name,name)
                 row, detail = compare(old, new, name, 'increment', threads, seed, arms, failures, ranks)
                 rows.append(row)
                 pairs.extend(detail)
@@ -327,6 +330,21 @@ def engineering_report(root, ranks, selected):
                          f"{row['candidate_median_seconds']:.4f}秒；配对减少{row['paired_saved_seconds']:.4f}秒，"
                          f"降幅{row['paired_reduction_pct']:.2f}%，加速比{row['paired_speedup']:.4f}，"
                          f"胜出{row['paired_wins']}/{row['paired_count']}（t{row['threads']}/seed{row['seed']}）。")
+    for (threads,seed,scheduler,algorithm),records in sorted(arms.items()):
+        if not scheduler.startswith('node_mapping_') or records[0].get('mapping_schedule_schema')!='rule_tail_v2':
+            continue
+        measured=[r for rep,r in records.items() if rep>0]
+        def total(k):
+            return sum(int(r['ordered_mapping_'+k]) for r in measured)
+        lines.append(f"{scheduler}（t{threads}，种子{seed}，正式轮全进程累计）"
+                     f"规则重排 {total('reordered_calls')}/{total('eligible_calls')} 次，"
+                     f"拆分尝试 {total('calls')} 次，其中探测 {total('split_probes')} 次，"
+                     f"发布 {total('tasks')} 个候选，其他线程执行 {total('assisted_tasks')} 个，"
+                     f"复制几何 {total('geometry_copies')} 次。")
+        if total('plan_decisions'):
+            lines.append(f"  资源检查 {total('plan_decisions')} 次，扩容 {total('resource_changes')} 次，"
+                         f"无可用核 {total('no_capacity')} 次，样本不足 {total('cold_decisions')} 次，"
+                         f"收益不足 {total('cost_rejections')} 次，预留失败 {total('reservation_misses')} 次。")
     lines += ['细化缓存及完整边索引属于共享工程改进；细化实验保留同等索引工程基准。映射研究沿用固定四核工程基准报告组合总收益，以冻结完整版本报告新增算法增量，不能把组合总收益称为纯负载均衡收益。',
               '嵌套阶段不能相加；不将局部四核旋转链计时与此处真实网格核心时间混排。',
               '相邻工程优化收益单列，不自动视为算法创新；远程协议无实际任务时不能称跨节点执行收益。']

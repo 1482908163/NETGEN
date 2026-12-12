@@ -509,7 +509,11 @@ namespace nglib
      ordered_mapping_mode=mode;return NG_OK;
    }
    NGLIB_API void Ng_GetVolumeOrderedMappingStats(double *values) {
-     if(values) std::copy_n(last_mapping_stats,VolumeKernelStats::mapping_count,values);
+     if(values) std::copy_n(last_mapping_stats,20,values);
+   }
+   NGLIB_API void Ng_GetVolumeMappingScheduleStats(double *values) {
+     static_assert(VolumeKernelStats::mapping_count==30,"mapping scheduling fields changed");
+     if(values) std::copy_n(last_mapping_stats+20,10,values);
    }
    NGLIB_API Ng_Result Ng_SetVolumeQuietRuleParallelism(int enabled) {
      if(enabled!=0 && enabled!=1) return NG_ERROR;
