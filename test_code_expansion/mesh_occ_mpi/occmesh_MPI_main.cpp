@@ -10,6 +10,7 @@
 #include "BRepGProp.hxx"
 #include "3DNgmesher.h"
 #include "refine_edge_index.h"
+#include "dual_topology.h"
 #include "scaling_profiler.h"
 #include "mpi_debug.h"
 #include "mesh_mpi_types.h"
@@ -1097,6 +1098,16 @@ int main(int argc, char **argv) {
         {
             scaling::StageScope profile_stage("volume_refine", "compute");
             mesh_refine::EdgeIndex edge_index;
+            mesh_dual::State dual;
+            int dual_mode=0;
+            try { dual_mode=mesh_dual::mode(); }
+            catch(const std::exception &e){std::cerr<<e.what()<<std::endl;MPI_Abort(MPI_COMM_WORLD,6);}
+            const char *target=std::getenv("NETGEN_DUAL_SCHEDULER");
+            if(target && *target && requested_scheduler!=target)dual_mode=0;
+            dual.check=dual_mode==2 || refine_cache_mode==2;
+            profiler.add_metadata("dual_refine_mode",std::to_string(dual_mode));
+            for(const char *name: {"dual_used","dual_fallback","dual_parallel","dual_points","dual_plan_bytes"})
+                profiler.set_metric(name,0);
             if(refine_pipeline) for(const char *key : {"pipeline_blocks","pipeline_parents","pipeline_parallel_parents","pipeline_parallel_passes",
                     "pipeline_overlap_passes","pipeline_verified_children","pipeline_prepare_seconds","pipeline_write_seconds","pipeline_wait_seconds"})
                 profiler.set_metric(key,0);
@@ -1108,9 +1119,11 @@ int main(int argc, char **argv) {
                     "refine_cache_capacity", "refine_cache_bytes"}) profiler.set_metric(metric, 0);
             for (i = 0; i < numrefine; i++) {
                 try {
+                    dual.final=i==numrefine-1;
                     Refineforvol(submesh, id, newfaces, baryc2locvrtxmap, edgemap,
                                  refine_cache_mode, refine_hash?&edge_index:nullptr,refine_pipeline,node_resources.get(),
-                                 halo && i==numrefine-1?halo->project():nullptr);
+                                 halo && i==numrefine-1?halo->project():nullptr,
+                                 dual_mode && numrefine>=2 && i>=numrefine-2?&dual:nullptr);
                 } catch(const std::exception &error) {
                     std::cerr<<"体细化失败，进程 "<<id<<"："<<error.what()<<std::endl;
                     MPI_Abort(MPI_COMM_WORLD,6);

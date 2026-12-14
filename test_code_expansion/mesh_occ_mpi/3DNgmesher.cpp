@@ -25,6 +25,7 @@ namespace nglib
 #include <memory>
 #include "refine_pipeline.h"
 #include "halo_projection.h"
+#include "dual_volume.h"
 //数组排序，整个数组元素将按升序排序
 void SortInt(int *v)
 {
@@ -921,14 +922,15 @@ void BarycMidPoint(Barycentric p1, Barycentric p2, Barycentric &res)
 }
 
 
-void Refineforvol(void *submesh, int belongNumberPartition, std::list<xdFace> &newfaces, std::map<Barycentric, int, CompBarycentric> &baryc2locvrtxmap, std::map<IntPair, int, IntPairCompare> &edgemap, int edge_cache_mode, mesh_refine::EdgeIndex *edge_index, int pipeline, mesh_node::NodeResources *resources, mesh_halo::Projection *projection)
+void Refineforvol(void *submesh, int belongNumberPartition, std::list<xdFace> &newfaces, std::map<Barycentric, int, CompBarycentric> &baryc2locvrtxmap, std::map<IntPair, int, IntPairCompare> &edgemap, int edge_cache_mode, mesh_refine::EdgeIndex *edge_index, int pipeline, mesh_node::NodeResources *resources, mesh_halo::Projection *projection, mesh_dual::State *dual)
 {
+	const int before_surface=nglib::Ng_GetNP((nglib::Ng_Mesh*)submesh);
 	const double surface_start = MPI_Wtime();
 	if(edge_index) {
 		const double begin = MPI_Wtime();
 		const int parents=nglib::Ng_GetNE((nglib::Ng_Mesh *)submesh);
 		if(parents<0) throw std::runtime_error("invalid parent count");
-		if(edge_index->activate(edgemap,edge_cache_mode==2,pipeline!=0,parents))
+		if(edge_index->activate(edgemap,edge_cache_mode==2,pipeline!=0,dual && dual->final?0:parents))
 			scaling::Profiler::instance().add_metric("refine_index_migration_seconds",MPI_Wtime()-begin);
 	}
 	int v[3];
@@ -1047,7 +1049,24 @@ void Refineforvol(void *submesh, int belongNumberPartition, std::list<xdFace> &n
 		 {5, 6, 8, 9},
 		 {5, 7, 9, 8}};
 	if(projection) projection->begin(nglib::Ng_GetNP((nglib::Ng_Mesh*)submesh),oldne,baryc2locvrtxmap,reftab);
-	std::unique_ptr<mesh_refine::ChildWriter> writer;
+    auto *mesh=(nglib::Ng_Mesh*)submesh;
+    if(dual && !dual->final)dual->start(oldne,before_surface,nglib::Ng_GetNP(mesh));
+    auto lookup=[&](mesh_dual::u64 key)->int{
+        IntPair p{int(key>>32),int(std::uint32_t(key))};
+        int mid=0;
+        if(edge_index)return edge_index->find(p,mid)?mid:0;
+        const auto pos=edgemap.find(p);
+        return pos==edgemap.end()?0:pos->second;
+    };
+    std::unique_ptr<mesh_dual::Compact> plan;
+    if(dual && dual->final && oldne){
+        plan=mesh_dual::prepare(*dual,mesh,oldne,lookup,resources,pipeline);
+        if(!plan) {
+            scaling::Profiler::instance().add_metric("dual_fallback",1);
+            std::cerr<<"[dual] input outside topology contract, using original loop"<<std::endl;
+        }
+    }
+    std::unique_ptr<mesh_refine::ChildWriter> writer;
 	// Mode 5 isolates flat indexing with the original per-element writes.
 	if(pipeline && pipeline!=5 && oldne) {
 		const double prepare=MPI_Wtime();
@@ -1060,7 +1079,9 @@ void Refineforvol(void *submesh, int belongNumberPartition, std::list<xdFace> &n
 	double Euxyz[6][3];
 	int domainidx, edg;
 
-	for (i = 0; i < oldne; i++)
+    if(plan){
+        mesh_dual::generate(*dual,*plan,mesh,lookup,writer.get(),projection);
+    } else for (i = 0; i < oldne; i++)
 	{
 		if(nglib::Ng_GetTetrahedronConnectivity((nglib::Ng_Mesh *)submesh,i+1,Ev,domainidx)!=nglib::NG_OK ||
 		   !mesh_audit::valid_indices(Ev,4,nglib::Ng_GetNP((nglib::Ng_Mesh *)submesh)))
@@ -1146,6 +1167,7 @@ void Refineforvol(void *submesh, int belongNumberPartition, std::list<xdFace> &n
 				cached->midpoint = Ev[k + 4];
 			}
 		}
+        if(dual && !dual->final)std::copy_n(Ev,10,dual->g[i].begin());
 		if(projection) projection->visit(i,Ev);
 		if(writer) {
 			writer->append(Ev,domainidx);
@@ -1165,7 +1187,8 @@ void Refineforvol(void *submesh, int belongNumberPartition, std::list<xdFace> &n
 				nglib::Ng_AddVolumeElement((nglib::Ng_Mesh *)submesh, nglib::NG_TET, pointindex, domainidx);
 		}
 	}
-	if(writer) writer->finish();
+    if(writer) writer->finish();
+    if(dual && !dual->final)dual->inside=mesh_dual::Id(nglib::Ng_GetNP(mesh))+1-dual->first;
 	const double volume_end = MPI_Wtime();
 	auto &profile = scaling::Profiler::instance();
 	profile.add_metric("refine_calls", 1);
